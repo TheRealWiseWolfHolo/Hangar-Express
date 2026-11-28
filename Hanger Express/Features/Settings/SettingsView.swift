@@ -87,6 +87,13 @@ struct SettingsView: View {
                 )
 
                 Section {
+                    NavigationLink {
+                        AppPrivacySettingsView(settings: appModel.privacySettings)
+                    } label: { Label("Privacy & Security", systemImage: "hand.raised") }
+                    .accessibilityIdentifier("settings.privacy")
+                }
+
+                Section {
                     Picker("Language", selection: $appLanguageRawValue) {
                         ForEach(AppLanguage.allCases) { language in
                             language.label
@@ -158,6 +165,13 @@ struct SettingsView: View {
                                     refreshGeneration: appModel.itemTranslationDictionaryRefreshGeneration
                                 )
                             }
+                        } else {
+                            NavigationLink {
+                                TranslationModelDownloadsView(onInstalled: appModel.didInstallItemTranslationModel)
+                            } label: {
+                                Label("Translation Model", systemImage: "arrow.down.circle")
+                            }
+                            .accessibilityIdentifier("settings.translationModels")
                         }
                     } header: {
                         Text("Item Translation")
@@ -166,11 +180,11 @@ struct SettingsView: View {
                             from: itemTranslationMissModeRawValue
                         ) == .cloudReview {
                             Text(
-                                "Only text that needs translation is uploaded. No personally identifiable information is uploaded. New terms remain in English until reviewed and published."
+                                "Uploads catalog terms and Early Access status. RSI credentials and account IDs are excluded. Unapproved names stay in English."
                             )
                         } else {
                             Text(
-                                "Both modes download the approved hosted dictionary. Local mode uses Apple's on-device translation model for missing terms and does not send those terms to the Hangar Express translation service."
+                                "Downloads the approved dictionary. Missing terms are translated on-device."
                             )
                         }
                     }
@@ -233,9 +247,9 @@ struct SettingsView: View {
                     Text("Accounts")
                 } footer: {
                     if appModel.allowsMultiAccountSwitching {
-                        Text("Early Access stores up to 10 saved accounts while multiple account switching is in Labs. Adding an 11th account replaces the oldest saved account.")
+                        Text("Up to 10 accounts. Adding another replaces the oldest.")
                     } else {
-                        Text("Standard keeps your current saved account. Early Access unlocks multiple account switching while the feature is in Labs.")
+                        Text("Standard: 1 account. Early Access: 10.")
                     }
                 }
 
@@ -266,11 +280,10 @@ struct SettingsView: View {
                     Text("Sync")
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Auto inventory refresh controls when Hangar Express runs a full inventory refresh after opening the app. Manual refresh buttons are unaffected.")
                         Text(
                             appModel.isPro
-                                ? AppLocalizer.string("Early Access defaults to 5 refresh workers and can use up to 10.")
-                                : AppLocalizer.string("Standard defaults to 2 refresh workers. Early Access defaults to 5 and can use up to 10.")
+                                ? AppLocalizer.string("Default: 5 workers. Maximum: 10.")
+                                : AppLocalizer.string("Standard: up to 2 workers. Early Access: 10.")
                         )
                     }
                 }
@@ -284,8 +297,6 @@ struct SettingsView: View {
                     Toggle("Auto Copy Share Picture Log", isOn: $autoCopiesSharePictureDebugLog)
                 } header: {
                     Text("Advanced")
-                } footer: {
-                    Text("Control hangar artwork, row highlights, optional multi-select actions, and share-picture diagnostics.")
                 }
 
                 Section {
@@ -293,7 +304,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Developer")
                 } footer: {
-                    Text("Closes Settings and shows sample progress on the Dynamic Island loading bar.")
+                    Text("Closes Settings to preview the loading bar.")
                 }
 
                 Section {
@@ -311,8 +322,6 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Storage")
-                } footer: {
-                    Text("Local cache clears downloaded images and saved hangar snapshots, then performs a full account reload. Translation cache clears only the hosted item dictionary and saved on-device translations. Neither action removes saved accounts, cookies, or credentials.")
                 }
 
                 Section {
@@ -334,8 +343,6 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Sponsors")
-                } footer: {
-                    Text("Thank you for supporting Hangar Express. Names are shown in supporter order based on contribution ranking.")
                 }
 
                 Section {
@@ -355,8 +362,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Text("Hangar Express is open-source software and an unofficial Star Citizen fan project. It is not affiliated with the Cloud Imperium group of companies. Star Citizen, Squadron 42, Roberts Space Industries, and related game content shown by this app belong to the Cloud Imperium group of companies and their respective owners.")
-                        .font(.footnote)
 
                     Link(destination: LegalLinkDestinations.privacyPolicyURL) {
                         Label("Privacy Policy", systemImage: "lock.shield")
@@ -546,10 +551,12 @@ private struct ProSubscriptionSection: View {
                             }
                         }
 
-                        Text(planSummary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(subscriptionStore.isPro ? 1 : 2)
+                        if !subscriptionStore.isPro || subscriptionStore.proSubscriptionDetails != nil {
+                            Text(planSummary)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(subscriptionStore.isPro ? 1 : 2)
+                        }
 
                         if let accessSummary {
                             Text(accessSummary)
@@ -570,6 +577,7 @@ private struct ProSubscriptionSection: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint(Text(primaryButtonTitle))
+            .accessibilityIdentifier("settings.plans")
         }
         .task {
             await subscriptionStore.start()
@@ -586,7 +594,7 @@ private struct ProSubscriptionSection: View {
 
     private var planSummary: String {
         guard subscriptionStore.isPro else {
-            return AppLocalizer.string("Support development and get early access to experimental Labs features.")
+            return AppLocalizer.string("Optional support • Labs features")
         }
 
         if subscriptionStore.proSubscriptionDetails?.isLifetime == true {
@@ -599,11 +607,11 @@ private struct ProSubscriptionSection: View {
 
     private var accessSummary: String? {
         guard subscriptionStore.isPro else {
-            return AppLocalizer.string("See Plans")
+            return nil
         }
 
         guard let details = subscriptionStore.proSubscriptionDetails else {
-            return AppLocalizer.string("Access verified")
+            return nil
         }
 
         if details.isLifetime {
@@ -618,7 +626,7 @@ private struct ProSubscriptionSection: View {
             return AppLocalizer.format("Renews %@", formattedSubscriptionDate(nextRenewalDate))
         }
 
-        return AppLocalizer.string("Access verified")
+        return nil
     }
 }
 
@@ -696,14 +704,7 @@ private struct CloudTranslationDictionaryStatusView: View {
                 ProgressView(value: coverage.fractionComplete)
                     .tint(.blue)
 
-                Text(
-                    AppLocalizer.format(
-                        "%lld catalog terms are still missing from the approved dictionary.",
-                        Int64(coverage.missingCount)
-                    )
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+
             }
 
             if let uploadProgress {
@@ -842,9 +843,6 @@ private struct EarlyAccessPreferencesCard: View {
 
             Toggle("Show Early Access Badge", isOn: $showsEarlyAccessBadge)
 
-            Text("Show or hide the Early Access badge beside your profile name.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
@@ -866,7 +864,7 @@ private struct ProBenefitsCard: View {
                     Text(isPro ? AppLocalizer.string("Your Early Access is active") : AppLocalizer.string("Get Hangar Express Early Access"))
                         .font(.headline)
 
-                    Text("Hangar Express is free, but development takes time, money, and resources. Show your *optional* support here.")
+                    Text("Optional support for Hangar Express.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -885,11 +883,11 @@ private struct EarlyAccessDisclaimerCard: View {
                 .font(.headline)
                 .foregroundStyle(.orange)
 
-            Text("Supporting Hangar Express supports this app's independent development only. It does not buy any Star Citizen content, RSI items, gameplay access, products, or entitlements from Cloud Imperium Games or Roberts Space Industries.")
+            Text("Supports this app only, not Star Citizen items or game access.")
                 .font(.subheadline)
                 .foregroundStyle(.primary)
 
-            Text("Early Access may include experimental Labs features, but support does not guarantee any specific app feature, continued availability, or future functionality. Features may change, break, be removed, or become available to everyone.")
+            Text("Labs features are experimental and may change, be removed, or become free.")
                 .font(.subheadline)
                 .foregroundStyle(.primary)
 
@@ -1091,7 +1089,7 @@ private struct ProPlanActionsCard: View {
                 }
             }
 
-            Text("Your plan is managed by Apple. You can change, cancel, or restore access from your Apple Account at any time.")
+            Text("Manage or cancel subscriptions in your Apple Account.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

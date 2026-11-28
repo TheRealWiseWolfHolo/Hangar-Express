@@ -289,6 +289,27 @@ nonisolated struct CharacterRepairResult: Hashable, Sendable {
     let updatedCookies: [SessionCookie]
 }
 
+nonisolated struct BuybackPledgeDetails: Sendable {
+    struct Price: Sendable {
+        let amount: Decimal
+        let currencyCode: String
+    }
+
+    let price: Price?
+    let ships: [String]
+    let items: [String]
+    let description: String?
+    let catalogEstimateUSD: Decimal?
+
+    init(price: Price?, ships: [String], items: [String], description: String?, catalogEstimateUSD: Decimal? = nil) {
+        self.price = price
+        self.ships = ships
+        self.items = items
+        self.description = description
+        self.catalogEstimateUSD = catalogEstimateUSD
+    }
+}
+
 nonisolated struct BuybackCheckoutPreparation: Hashable, Sendable {
     let buybackPledgeID: Int
     let checkoutURL: URL
@@ -634,6 +655,8 @@ protocol HangarRepository: Sendable {
         issueCouncilURL: String?
     ) async throws -> CharacterRepairResult
 
+    func fetchBuybackDetails(for session: UserSession, pledge: BuybackPledge) async throws -> BuybackPledgeDetails
+
     func prepareBuybackCheckout(
         for session: UserSession,
         pledge: BuybackPledge
@@ -680,6 +703,10 @@ protocol HangarRepository: Sendable {
 }
 
 extension HangarRepository {
+    func fetchBuybackDetails(for _: UserSession, pledge _: BuybackPledge) async throws -> BuybackPledgeDetails {
+        throw URLError(.resourceUnavailable)
+    }
+
     func fetchSnapshot(for session: UserSession, preserving snapshot: HangarSnapshot?, progress: @escaping RefreshProgressHandler) async throws -> HangarSnapshot {
         try await fetchSnapshot(for: session, progress: progress)
     }

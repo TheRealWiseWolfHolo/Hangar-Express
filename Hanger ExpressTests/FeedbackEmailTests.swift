@@ -24,8 +24,6 @@ struct FeedbackEmailTests {
         #expect(draft.emailBody.contains("Diagnostic log: Not included"))
         #expect(draft.emailBody.contains("App and device details: Not included"))
         #expect(draft.emailBody.contains("Screenshots: 0"))
-        #expect(!FleetTool.feedback.requiresEarlyAccess)
-        #expect(FleetTool.feedback.isAvailable)
     }
 
     @Test func selectedAttachmentsMatchTheReviewedDataAndCanBeRemoved() {

@@ -22,7 +22,8 @@ nonisolated enum SnapshotRefreshMerger {
                 case .hangarLog:
                     result = result.updatingHangarLogs(hangarLogs: value.hangarLogs, lastSyncedAt: date)
                 case .account:
-                    result = result.updatingAccount(accountHandle: value.accountHandle, avatarURL: value.avatarURL,
+                    result = result.updatingAccount(accountHandle: value.accountHandle,
+                        accountDisplayName: value.accountDisplayName, avatarURL: value.avatarURL,
                         primaryOrganization: value.primaryOrganization, didRefreshPrimaryOrganization: value.didRefreshPrimaryOrganization,
                         storeCreditUSD: value.storeCreditUSD, totalSpendUSD: value.totalSpendUSD,
                         referralStats: value.referralStats, gameAccess: value.gameAccess, lastSyncedAt: date)

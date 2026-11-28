@@ -35,7 +35,7 @@ nonisolated struct HostedHangarItemTranslationClient: Sendable {
 
         for url in urls {
             do {
-                let (data, response) = try await urlSession.data(for: Self.makeRequest(for: url))
+                let (data, response) = try await BoundedHTTP.data(for: Self.makeRequest(for: url), session: urlSession, content: .json)
 
                 guard let httpResponse = response as? HTTPURLResponse else {
                     throw HostedShipCatalogError.invalidItemTranslationFeed(
@@ -76,6 +76,7 @@ nonisolated struct HostedHangarItemTranslationClient: Sendable {
         from data: Data,
         expectedLocale: String? = nil
     ) throws -> HangarItemTranslationDictionary {
+        try BoundedJSON.validate(data)
         let payload = try JSONDecoder().decode(RemoteHangarItemTranslationPayload.self, from: data)
 
         if let count = payload.count, count != payload.entries.count {
@@ -245,7 +246,7 @@ actor HostedHangarItemTranslationStore {
 
     private func loadDictionaryFromDisk(for language: HangarItemLanguage) -> HangarItemTranslationDictionary? {
         guard let expectedLocale = language.translationLocaleIdentifier,
-              let data = try? Data(contentsOf: fileURL(for: language)) else {
+              let data = try? BoundedFile.read(fileURL(for: language), maximumBytes: ResourceLimits.jsonBytes) else {
             return nil
         }
 

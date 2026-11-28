@@ -63,9 +63,7 @@ struct DashboardTabView: View {
                         ItemTranslationPreloadProgressCard(
                             progress: itemTranslationPreloadProgress,
                             onDownloadModel: {
-                                Task {
-                                    await appModel.downloadItemTranslationModel()
-                                }
+                                appModel.requestItemTranslationModelDownload()
                             },
                             onCancel: {
                                 appModel.cancelItemTranslationPreload()
@@ -138,7 +136,7 @@ struct DashboardTabView: View {
         .alert("Refresh Debug Report Copied", isPresented: $didCopyRefreshDebugReport) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The refresh diagnostics log was copied to the clipboard so the tester can send it to you.")
+            Text("Review before sharing.")
         }
         .alert(item: itemTranslationPreprocessPromptBinding) { prompt in
             Alert(
@@ -151,6 +149,19 @@ struct DashboardTabView: View {
                     appModel.dismissItemTranslationPreprocessPrompt()
                 }
             )
+        }
+        .sheet(isPresented: Binding(
+            get: { appModel.isShowingTranslationModelDownloads },
+            set: { appModel.isShowingTranslationModelDownloads = $0 }
+        )) {
+            NavigationStack {
+                TranslationModelDownloadsView(onInstalled: appModel.didInstallItemTranslationModel)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { appModel.isShowingTranslationModelDownloads = false }
+                        }
+                    }
+            }
         }
         .sheet(item: versionRefreshPromptBinding) { prompt in
             VersionRefreshPromptSheet(

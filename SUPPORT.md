@@ -2,8 +2,7 @@
 
 ## Send private feedback
 
-Open **Account → Tools → Feedback** or **Settings → Help & Feedback**. The app
-shows the support address and prepares an email. Replies go to the address you
+Open **Settings → Help & Feedback**. The app prepares an email. Replies go to the address you
 send from; conversations continue in your email app.
 
 Explain what happened, what you expected, and how to reproduce the issue.
@@ -19,7 +18,7 @@ picture remains visible. Logs may still contain activity or inventory details.
 
 Review the recipient, message, and attachments in your email app before sending.
 If Apple Mail is unavailable, follow the share-sheet instructions and enter the
-recipient shown in the app. See [email feedback](docs/FEEDBACK.md).
+recipient shown in the fallback prompt. See [email feedback](docs/FEEDBACK.md).
 
 ## Public issues
 

@@ -64,6 +64,8 @@ struct HangarLogView: View {
     @State private var timeFilter: TimeFilter = .all
     @State private var actionFilter: ActionFilter = .all
     @State private var didAttemptInitialLoad = false
+    @State private var isLogPageVisible = false
+    @State private var openingRefreshTask: Task<Void, Never>?
     @State private var isInitialRefreshPending = true
     @State private var isDiagnosticsPresented = false
     @State private var presentationBuffer = HangarLogPresentationBuffer()
@@ -146,8 +148,6 @@ struct HangarLogView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
-                } footer: {
-                    Text("Search items, pledge IDs, orders, or raw log text. Filters can narrow results by action and time window.")
                 }
 
                 if isLoadingEmptyHangarLog {
@@ -207,7 +207,7 @@ struct HangarLogView: View {
                     if shouldShowProLogLimitMessage {
                         Section {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("Standard shows the latest 5 hangar log entries. Early Access unlocks up to 500 while Extended Hangar Log is in beta.")
+                                Text("Standard: 5 entries. Early Access: up to 500.")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
 
@@ -265,29 +265,9 @@ struct HangarLogView: View {
                 )
             }
             .task {
+                isLogPageVisible = true
                 syncPresentationFromAppModel(policy: .immediate)
-                guard !didAttemptInitialLoad else {
-                    return
-                }
-
-                didAttemptInitialLoad = true
-                guard hangarLogs.isEmpty else {
-                    isInitialRefreshPending = false
-                    return
-                }
-
-                isInitialRefreshPending = true
-                defer {
-                    isInitialRefreshPending = false
-                }
-
-                await Task.yield()
-                guard !Task.isCancelled,
-                      hangarLogs.isEmpty else {
-                    return
-                }
-
-                await appModel.refresh(scope: .hangarLog)
+                startOpeningRefreshIfPossible()
             }
             .onChange(of: appModel.hangarLogPresentationKey) { _, _ in
                 syncPresentationFromAppModel(policy: .buffered)
@@ -295,6 +275,10 @@ struct HangarLogView: View {
             .onChange(of: sourceRefreshViewState) { _, _ in
                 syncRefreshViewStateFromAppModel()
                 applyPendingPresentation(force: false)
+                startOpeningRefreshIfPossible()
+            }
+            .onChange(of: appModel.canBeginHangarLogOpeningRefresh) { _, canBegin in
+                if canBegin { startOpeningRefreshIfPossible() }
             }
             .task(
                 id: "\(hangarItemLanguageRawValue)-\(appModel.itemTranslationDictionaryRefreshGeneration)"
@@ -315,6 +299,9 @@ struct HangarLogView: View {
                 }
             }
             .onDisappear {
+                isLogPageVisible = false
+                openingRefreshTask?.cancel()
+                openingRefreshTask = nil
                 presentationIdleTask?.cancel()
                 presentationIdleTask = nil
                 isPresentationInteractionCoolingDown = false
@@ -325,6 +312,19 @@ struct HangarLogView: View {
 
     private var itemTranslator: HangarItemTranslator {
         itemTranslationState.translator(for: hangarItemLanguageRawValue)
+    }
+
+    private func startOpeningRefreshIfPossible() {
+        guard isLogPageVisible, !didAttemptInitialLoad, openingRefreshTask == nil,
+              appModel.canBeginHangarLogOpeningRefresh else { return }
+        openingRefreshTask = Task { @MainActor in
+            defer { isInitialRefreshPending = false; openingRefreshTask = nil }
+            guard !Task.isCancelled, isLogPageVisible, !didAttemptInitialLoad,
+                  appModel.canBeginHangarLogOpeningRefresh else { return }
+            didAttemptInitialLoad = true
+            isInitialRefreshPending = hangarLogs.isEmpty
+            await appModel.refresh(scope: .hangarLog)
+        }
     }
 
     private var hangarItemLanguageRawValue: String {
@@ -434,7 +434,7 @@ struct HangarLogView: View {
             return AppLocalizer.string("Try adjusting the search text or filters.")
         }
 
-        return AppLocalizer.string("Open the log again after a refresh, or pull a fresh copy from RSI with the Refresh button.")
+        return AppLocalizer.string("Refresh to load your hangar log.")
     }
 
     @ViewBuilder
@@ -818,7 +818,7 @@ private struct HangarLogDiagnosticsView: View {
                         ContentUnavailableView(
                             "No Refresh Logs",
                             systemImage: "doc.text.magnifyingglass",
-                            description: Text("Run a Hangar Log refresh, then open this view again.")
+                            description: Text("Refresh to collect log entries.")
                         )
                     }
                 } else {

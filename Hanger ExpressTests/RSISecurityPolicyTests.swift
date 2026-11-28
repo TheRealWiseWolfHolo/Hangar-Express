@@ -70,7 +70,8 @@ struct RSISecurityPolicyTests {
     @Test func checkoutNavigationKeepsExternalPaymentAndUnknownRedirectRules() {
         #expect(RSICheckoutNavigationPolicy.decision(for: url("/en/store/pledge/cart"), isMainFrame: true) == .inApp)
         #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "https://www.paypal.com/checkout"), isMainFrame: true) == .external)
-        #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "alipays://pay"), isMainFrame: true) == .external)
+        #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "alipays://pay"), isMainFrame: true,
+            sourceOrigin: url("/en/pledge/cart")) == .external)
         #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "https://attacker.invalid/"), isMainFrame: true) == .cancel)
         #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "https://attacker.invalid/"), isMainFrame: true, isUserLink: true) == .external)
         #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "https://www.paypal.com.attacker.invalid/"), isMainFrame: true) == .cancel)
@@ -105,7 +106,87 @@ struct RSISecurityPolicyTests {
             #expect(!RSICheckoutNavigationPolicy.allowsResponse(for: URL(string: raw), isMainFrame: true))
         }
         #expect(!RSICheckoutNavigationPolicy.allowsResponse(for: nil, isMainFrame: true))
-        #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "weixin://pay"), isMainFrame: true) == .external)
+        #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "weixin://pay"), isMainFrame: true,
+            sourceOrigin: URL(string: "https://wx.tenpay.com")) == .external)
+    }
+
+    @Test func opaqueAndMalformedCheckoutSourceOriginsAreRejectedWithoutURLSetterTraps() {
+        for scheme in ["", "about", "data", "null", "http", "https:", " https", "https\n", "javascript:"] {
+            #expect(RSICheckoutSourceOrigin.url(scheme: scheme, host: "robertsspaceindustries.com", port: 0) == nil)
+        }
+        for host in ["", ".alipay.com", "alipay.com.", "a..alipay.com", "user@alipay.com", "alipay.com/path", "alipay.com:443", "alipay.com\n", "[::1]"] {
+            #expect(RSICheckoutSourceOrigin.url(scheme: "https", host: host, port: 0) == nil)
+        }
+        for port in [-1, 65_536, Int.max] {
+            #expect(RSICheckoutSourceOrigin.url(scheme: "https", host: "wx.tenpay.com", port: port) == nil)
+        }
+    }
+
+    @Test func checkoutSourceConversionPreservesWalletAndOriginBoundaries() {
+        for host in ["robertsspaceindustries.com", "www.robertsspaceindustries.com", "wx.tenpay.com", "mapi.alipay.com"] {
+            for port in [0, 443] {
+                let origin = RSICheckoutSourceOrigin.url(scheme: "HTTPS", host: host.uppercased(), port: port)
+                #expect(origin?.host == host)
+                #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "weixin://pay"),
+                    isMainFrame: false, sourceOrigin: origin) == .external)
+            }
+        }
+        for (host, port) in [("wx.tenpay.com.attacker.invalid", 443), ("wx.tenpay.com", 444)] {
+            let origin = RSICheckoutSourceOrigin.url(scheme: "https", host: host, port: port)
+            #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "weixin://pay"),
+                isMainFrame: false, sourceOrigin: origin) == .cancel)
+        }
+        let opaque = RSICheckoutSourceOrigin.url(scheme: "", host: "", port: 0)
+        #expect(RSICheckoutNavigationPolicy.decision(for: url("/en/pledge/cart"), isMainFrame: true,
+            sourceOrigin: opaque) == .inApp)
+        #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: "weixin://pay"), isMainFrame: false,
+            sourceOrigin: opaque) == .cancel)
+    }
+
+    @Test func walletAppHandoffsAllowOnlyTrustedSubframeInitiators() {
+        for scheme in ["alipays", "alipay", "weixin", "wechat"] {
+            let appURL = URL(string: "\(scheme)://pay?fixture=1")!
+            for origin in ["https://robertsspaceindustries.com", "https://wx.tenpay.com", "https://mapi.alipay.com:443"] {
+                #expect(RSICheckoutNavigationPolicy.decision(for: appURL, isMainFrame: false,
+                    sourceOrigin: URL(string: origin)) == .external)
+            }
+            for origin in ["https://wx.tenpay.com.attacker.invalid", "https://notalipay.com", "http://wx.tenpay.com",
+                           "https://wx.tenpay.com:444", "https://user:secret@alipay.com", "about:blank"] {
+                #expect(RSICheckoutNavigationPolicy.decision(for: appURL, isMainFrame: false,
+                    sourceOrigin: URL(string: origin)) == .cancel)
+                #expect(RSICheckoutNavigationPolicy.decision(for: appURL, isMainFrame: true,
+                    sourceOrigin: URL(string: origin)) == .cancel)
+            }
+            #expect(RSICheckoutNavigationPolicy.decision(for: appURL, isMainFrame: false) == .cancel)
+        }
+        for url in ["javascript:alert(1)", "unknown-wallet://pay", "weixin://user:secret@pay", "alipays://user:secret@pay"] {
+            #expect(RSICheckoutNavigationPolicy.decision(for: URL(string: url), isMainFrame: false,
+                sourceOrigin: URL(string: "https://wx.tenpay.com")) == .cancel)
+        }
+    }
+
+    @Test(arguments: ["https://checkoutshopper-live.adyen.com/checkoutshopper/checkoutPaymentRedirect",
+                      "https://live.adyen.com/hpp/checkout.shtml", "https://checkout.stripe.com/fixture",
+                      "https://hooks.stripe.com/redirect/fixture", "https://pm-redirects.stripe.com/authorize/fixture"])
+    func hostedPaymentPagesCanContinueToWalletLinks(_ rawGateway: String) {
+        let gateway = URL(string: rawGateway)!
+        let lookalike = URL(string: "https://\(gateway.host!).example.invalid/")!
+        #expect(RSICheckoutNavigationPolicy.decision(for: gateway, isMainFrame: true) == .inApp)
+        #expect(RSICheckoutNavigationPolicy.allowsResponse(for: gateway, isMainFrame: true))
+        #expect(!RSISecurityPolicy.isTrustedOrigin(gateway))
+        #expect(!RSISecurityPolicy.cookie(cookie(), appliesTo: gateway))
+        for raw in ["https://ulink.alipay.com/fixture", "https://wx.tenpay.com/fixture"] {
+            let wallet = URL(string: raw)!
+            #expect(RSICheckoutNavigationPolicy.canTryWalletUniversalLink(wallet, sourceOrigin: gateway, httpMethod: "GET"))
+            #expect(!RSICheckoutNavigationPolicy.canTryWalletUniversalLink(wallet, sourceOrigin: gateway, httpMethod: "POST"))
+            #expect(!RSICheckoutNavigationPolicy.canTryWalletUniversalLink(wallet,
+                sourceOrigin: lookalike, httpMethod: "GET"))
+            #expect(!RSICheckoutNavigationPolicy.canTryWalletUniversalLink(wallet, sourceOrigin: nil, httpMethod: "GET"))
+        }
+        for raw in ["http://ulink.alipay.com/", "https://ulink.alipay.com:444/", "https://ulink.alipay.com.example.invalid/"] {
+            #expect(!RSICheckoutNavigationPolicy.canTryWalletUniversalLink(URL(string: raw)!, sourceOrigin: gateway, httpMethod: "GET"))
+        }
+        #expect(!RSICheckoutNavigationPolicy.allowsResponse(for: lookalike, isMainFrame: true))
     }
 
     @Test func checkoutBridgeRejectsSpoofedStaleAndOversizedMessages() {

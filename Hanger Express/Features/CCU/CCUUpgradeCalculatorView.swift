@@ -5,13 +5,38 @@ import UIKit
 struct CCUUpgradeCalculatorView: View {
     let snapshot: HangarSnapshot
     let reloadToken: UUID?
+    let itemTranslationDictionaryRefreshGeneration: Int
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var loadState: CCUUpgradeCalculatorLoadState = .idle
     @State private var selectedSourceKey: String?
     @State private var selectedDestinationKey: String?
     @State private var selectedSourceMeltValueUSD: Decimal?
-    @State private var excludedCCUs: [String: String] = [:]
+    @State private var excludedCCUs: [CCUUpgradePath: CCUUpgradeCandidate] = [:]
+    @AppStorage(AppLanguage.storageKey) private var appLanguageRawValue = AppLanguage.system.rawValue
+    @State private var itemTranslationState = HangarItemTranslationViewState()
+
+    private var itemLanguage: String {
+        HangarItemLanguage.resolved(forAppLanguageRawValue: appLanguageRawValue).rawValue
+    }
+
+    private var itemTranslator: HangarItemTranslator {
+#if DEBUG || HANGAR_BENCHMARKS
+        if Self.usesUIFixture {
+            return HangarItemTranslator(language: HangarItemLanguage.resolved(from: itemLanguage),
+                                       dictionary: Self.uiFixtureDictionary)
+        }
+#endif
+        return itemTranslationState.translator(for: itemLanguage)
+    }
+
+    private var calculationSnapshot: HangarSnapshot {
+#if DEBUG || HANGAR_BENCHMARKS
+        if Self.usesUIFixture { return Self.uiFixtureSnapshot() }
+#endif
+        return snapshot
+    }
     @State private var isRefreshingCatalog = false
     @State private var routeCalculationState: CCUUpgradeRouteCalculationState = .idle
     @State private var exportPayload: CCUCalculationExportPayload?
@@ -46,7 +71,7 @@ struct CCUUpgradeCalculatorView: View {
         guard let selectedSourceShip else { return [] }
         return CCUUpgradePlanner.sourceShipMeltValues(
             for: selectedSourceShip,
-            snapshot: snapshot,
+            snapshot: calculationSnapshot,
             catalogShips: catalogShips
         )
     }
@@ -74,7 +99,7 @@ struct CCUUpgradeCalculatorView: View {
             sourceKey: selectedSourceShip.key,
             destinationKey: selectedDestinationShip.key,
             sourceValueUSD: resolvedSourceValueUSD,
-            excludedCandidateIDs: Set(excludedCCUs.keys)
+            excludedPaths: Set(excludedCCUs.keys)
         )
     }
 
@@ -103,18 +128,22 @@ struct CCUUpgradeCalculatorView: View {
                         CCUUpgradeShipSelectionRow(
                             title: AppLocalizer.string("Source Ship"),
                             ship: selectedSourceShip,
-                            placeholder: AppLocalizer.string("Choose source")
+                            placeholder: AppLocalizer.string("Choose source"),
+                            itemTranslator: itemTranslator
                         )
                     }
+                    .accessibilityIdentifier("ccu.source")
                     .disabled(catalogShips.isEmpty)
 
                     NavigationLink(value: CCUUpgradeShipPickerRole.destination) {
                         CCUUpgradeShipSelectionRow(
                             title: AppLocalizer.string("Destination Ship"),
                             ship: selectedDestinationShip,
-                            placeholder: AppLocalizer.string("Choose destination")
+                            placeholder: AppLocalizer.string("Choose destination"),
+                            itemTranslator: itemTranslator
                         )
                     }
+                    .accessibilityIdentifier("ccu.destination")
                     .disabled(catalogShips.isEmpty)
 
                     if sourceMeltValueOptions.count > 1 {
@@ -165,11 +194,21 @@ struct CCUUpgradeCalculatorView: View {
                     role: role,
                     ships: selectableShips(for: role),
                     selectedKey: binding(for: role),
-                    reloadToken: reloadToken
+                    reloadToken: reloadToken,
+                    itemTranslator: itemTranslator
                 )
             }
             .task {
                 await loadCatalog(force: true)
+            }
+            .task(id: "\(itemLanguage)-\(itemTranslationDictionaryRefreshGeneration)") {
+#if DEBUG || HANGAR_BENCHMARKS
+                if Self.usesUIFixture {
+                    return // Fixture dictionary is used directly; no live feed request.
+                }
+#endif
+                await itemTranslationState.loadDictionary(for: itemLanguage,
+                    refreshGeneration: itemTranslationDictionaryRefreshGeneration)
             }
             .task(id: routeCalculationRequest) {
                 await calculateRoute(for: routeCalculationRequest)
@@ -234,77 +273,74 @@ struct CCUUpgradeCalculatorView: View {
 
     @ViewBuilder
     private var calculationSection: some View {
-        Section {
-            if case .loaded = loadState {
-                if selectedSourceShip == nil || selectedDestinationShip == nil {
-                    CCUCalculatorStatusRow(
-                        "Select Ships",
-                        systemImage: "arrow.left.arrow.right",
-                        message: "Choose both ships to calculate the chain."
-                    )
-                } else if sourceMeltValueOptions.count > 1 && resolvedSourceValueUSD == nil {
-                    CCUCalculatorStatusRow(
-                        "Choose Source Value",
-                        systemImage: "dollarsign.circle",
-                        message: "You own this ship at multiple melt values. Choose which one to use."
-                    )
-                } else if let selectedSourceShip,
-                          let selectedDestinationShip,
-                          !selectedSourceShip.msrpUSD.isLessThan(selectedDestinationShip.msrpUSD) {
-                    CCUCalculatorStatusRow(
-                        "Destination Too Low",
-                        systemImage: "exclamationmark.triangle",
-                        message: "The destination ship must have a higher MSRP than the source ship."
-                    )
-                } else if let routeCalculationRequest {
-                    switch routeCalculationState {
-                    case let .loaded(loadedRequest, route) where loadedRequest == routeCalculationRequest:
-                        if let route {
-                            CCUUpgradeRouteSummary(route: route)
+        if selectedSourceShip != nil && selectedDestinationShip != nil {
+            Section {
+                if case .loaded = loadState {
+                    if sourceMeltValueOptions.count > 1 && resolvedSourceValueUSD == nil {
+                        CCUCalculatorStatusRow(
+                            "Choose Source Value",
+                            systemImage: "dollarsign.circle",
+                            message: "You own this ship at multiple melt values. Choose which one to use."
+                        )
+                    } else if let selectedSourceShip,
+                              let selectedDestinationShip,
+                              !selectedSourceShip.msrpUSD.isLessThan(selectedDestinationShip.msrpUSD) {
+                        CCUCalculatorStatusRow(
+                            "Destination Too Low",
+                            systemImage: "exclamationmark.triangle",
+                            message: "The destination ship must have a higher MSRP than the source ship."
+                        )
+                    } else if let routeCalculationRequest {
+                        switch routeCalculationState {
+                        case let .loaded(loadedRequest, route) where loadedRequest == routeCalculationRequest:
+                            if let route {
+                                CCUUpgradeRouteSummary(route: route)
 
-                            if route.hasUnavailableStoreStep {
-                                CCUUpgradeRouteWarningView()
-                            }
+                                if route.hasUnavailableStoreStep {
+                                    CCUUpgradeRouteWarningView()
+                                }
 
-                            ForEach(Array(route.steps.enumerated()), id: \.element.id) { offset, step in
-                                CCUUpgradeStepRow(
-                                    number: offset + 1,
-                                    step: step,
-                                    paymentRequirement: route.paymentRequirement(for: step),
-                                    onExclude: { exclude(step) }
+                                ForEach(Array(route.steps.enumerated()), id: \.element.id) { offset, step in
+                                    CCUUpgradeStepRow(
+                                        number: offset + 1,
+                                        step: step,
+                                        paymentRequirement: route.paymentRequirement(for: step),
+                                        itemTranslator: itemTranslator,
+                                        onExclude: { exclude(step) }
+                                    )
+                                }
+
+                                CCUCalculationExportButtons(
+                                    isExporting: isExportingCalculation,
+                                    onSave: { Task { await saveCalculationToPhotos(route) } },
+                                    onShare: { Task { await shareCalculation(route) } }
+                                )
+                            } else {
+                                CCUCalculatorStatusRow(
+                                    "No CCU Path",
+                                    systemImage: "link.badge.plus",
+                                    message: "No valid upgrade chain was found for these ships."
                                 )
                             }
+                        default:
+                            HStack(spacing: 12) {
+                                ProgressView()
 
-                            CCUCalculationExportButtons(
-                                isExporting: isExportingCalculation,
-                                onSave: { Task { await saveCalculationToPhotos(route) } },
-                                onShare: { Task { await shareCalculation(route) } }
-                            )
-                        } else {
-                            CCUCalculatorStatusRow(
-                                "No CCU Path",
-                                systemImage: "link.badge.plus",
-                                message: "No valid upgrade chain was found for these ships."
-                            )
+                                Text("Calculating CCU chain...")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                    default:
-                        HStack(spacing: 12) {
-                            ProgressView()
-
-                            Text("Calculating CCU chain...")
-                                .foregroundStyle(.secondary)
-                        }
+                    } else {
+                        CCUCalculatorStatusRow(
+                            "No CCU Path",
+                            systemImage: "link.badge.plus",
+                            message: "No valid upgrade chain was found for these ships."
+                        )
                     }
-                } else {
-                    CCUCalculatorStatusRow(
-                        "No CCU Path",
-                        systemImage: "link.badge.plus",
-                        message: "No valid upgrade chain was found for these ships."
-                    )
                 }
+            } header: {
+                Text(AppLocalizer.string(displayedRoute == nil ? "Calculation" : "Best CCU Chain"))
             }
-        } header: {
-            Text(displayedRoute == nil ? "Calculation" : "Best CCU Chain")
         }
     }
 
@@ -312,13 +348,14 @@ struct CCUUpgradeCalculatorView: View {
     private var excludedCCUsSection: some View {
         if !excludedCCUs.isEmpty {
             Section {
-                ForEach(excludedCCUs.keys.sorted(), id: \.self) { candidateID in
+                ForEach(excludedCCUs.values.sorted { $0.routeValueText(using: .original) < $1.routeValueText(using: .original) }) { step in
                     HStack {
-                        Text(excludedCCUs[candidateID] ?? candidateID)
+                        Text(step.routeValueText(using: itemTranslator))
+                            .accessibilityIdentifier("ccu.excluded.\(step.sourceShip.key).\(step.targetShip.key)")
                             .lineLimit(2)
                         Spacer()
                         Button("Restore") {
-                            excludedCCUs.removeValue(forKey: candidateID)
+                            excludedCCUs.removeValue(forKey: step.path)
                         }
                         .buttonStyle(.borderless)
                     }
@@ -326,13 +363,13 @@ struct CCUUpgradeCalculatorView: View {
             } header: {
                 Text("Excluded CCUs")
             } footer: {
-                Text("Restoring a CCU recalculates the path and allows it to be used again.")
+                Text("Applies to every copy of the same upgrade.")
             }
         }
     }
 
     private func exclude(_ step: CCUUpgradeCandidate) {
-        excludedCCUs[step.id] = step.routeValueText
+        excludedCCUs[step.path] = step
     }
 
     @MainActor
@@ -342,7 +379,7 @@ struct CCUUpgradeCalculatorView: View {
         defer { isExportingCalculation = false }
 
         do {
-            let image = try CCUCalculationImageGenerator.makeImage(for: route)
+            let image = try CCUCalculationImageGenerator.makeImage(for: route, itemTranslator: itemTranslator, locale: locale)
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
                 throw CCUCalculationExportError.photoAccessDenied
@@ -371,7 +408,7 @@ struct CCUUpgradeCalculatorView: View {
 
         do {
             exportPayload = CCUCalculationExportPayload(
-                fileURL: try CCUCalculationImageGenerator.makePNG(for: route)
+                fileURL: try CCUCalculationImageGenerator.makePNG(for: route, itemTranslator: itemTranslator, locale: locale)
             )
         } catch {
             exportNotice = CCUCalculationExportNotice(
@@ -478,6 +515,32 @@ struct CCUUpgradeCalculatorView: View {
     }
 
 #if DEBUG || HANGAR_BENCHMARKS
+    private static var usesUIFixture: Bool {
+        BenchmarkDashboardView.requestedSize != nil && ProcessInfo.processInfo.environment["HANGAR_CCU_UI_FIXTURE"] == "1"
+    }
+
+    private static let uiFixtureDictionary = try? HangarItemTranslationDictionary(
+        locale: "zh-Hans", version: 1, generatedAt: nil, entries: [
+            .init(source: "Aurora MR", translation: "极光 MR", kind: "ship", aliases: []),
+            .init(source: "Cutlass Black", translation: "弯刀黑", kind: "ship", aliases: []),
+            .init(source: "Zeus Mk II MR", translation: "宙斯 Mk II MR", kind: "ship", aliases: [])
+        ])
+
+    private static func uiFixtureSnapshot() -> HangarSnapshot {
+        let packages = (0..<10).map { index in
+            HangarPackage(id: 90_000 + index, title: "Aurora MR to Cutlass Black Upgrade", status: "Attributed",
+                insurance: "", acquiredAt: .distantPast, originalValueUSD: 5, currentValueUSD: 80,
+                canGift: false, canReclaim: false, canUpgrade: false,
+                contents: [.init(id: "ccu-fixture-\(index)", title: "Aurora MR to Cutlass Black Upgrade",
+                    detail: "Ship Upgrade", category: .upgrade, imageURL: nil,
+                    upgradePricing: .init(sourceShipName: "Aurora MR", sourceShipMSRPUSD: 30, sourceShipImageURL: nil,
+                        targetShipName: "Cutlass Black", targetShipMSRPUSD: 110, targetShipImageURL: nil,
+                        actualValueUSD: 80, meltValueUSD: 5))])
+        }
+        return HangarSnapshot(accountHandle: "ccu-fixture", lastSyncedAt: .distantPast,
+                              storeCreditUSD: 0, packages: packages, fleet: [], buyback: [])
+    }
+
     private static func uiFixtureCatalog() -> RSIShipCatalog {
         RSIShipCatalog(
             ships: [
@@ -539,7 +602,7 @@ struct CCUUpgradeCalculatorView: View {
             return
         }
 
-        let snapshot = snapshot
+        let snapshot = calculationSnapshot
         let catalogShips = catalog.ships
         let storeUpgradeOffers = catalog.storeUpgradeOffers
         let route = await Task.detached(priority: .userInitiated) {
@@ -550,7 +613,7 @@ struct CCUUpgradeCalculatorView: View {
                 catalogShips: catalogShips,
                 storeUpgradeOffers: storeUpgradeOffers,
                 selectedSourceMeltValueUSD: request.sourceValueUSD,
-                excludedCandidateIDs: request.excludedCandidateIDs
+                excludedPaths: request.excludedPaths
             )
         }.value
 
@@ -574,7 +637,7 @@ private struct CCUUpgradeRouteCalculationRequest: Hashable, Sendable {
     let sourceKey: String
     let destinationKey: String
     let sourceValueUSD: Decimal
-    let excludedCandidateIDs: Set<String>
+    let excludedPaths: Set<CCUUpgradePath>
 }
 
 private enum CCUUpgradeRouteCalculationState {
@@ -608,6 +671,7 @@ private struct CCUUpgradeShipSelectionRow: View {
     let title: String
     let ship: CCUUpgradeCatalogShip?
     let placeholder: String
+    let itemTranslator: HangarItemTranslator
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -615,7 +679,7 @@ private struct CCUUpgradeShipSelectionRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Text(ship?.name ?? placeholder)
+                Text(ship.map { $0.displayName(using: itemTranslator) } ?? placeholder)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(ship == nil ? .secondary : .primary)
             }
@@ -637,6 +701,7 @@ private struct CCUUpgradeShipPickerView: View {
     let ships: [CCUUpgradeCatalogShip]
     @Binding var selectedKey: String?
     let reloadToken: UUID?
+    let itemTranslator: HangarItemTranslator
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
@@ -648,7 +713,7 @@ private struct CCUUpgradeShipPickerView: View {
             return ships
         }
 
-        return ships.filter { $0.searchHaystack.contains(normalizedSearchText) }
+        return ships.filter { $0.searchHaystack(using: itemTranslator).contains(normalizedSearchText) }
     }
 
     var body: some View {
@@ -670,7 +735,8 @@ private struct CCUUpgradeShipPickerView: View {
                         CCUUpgradeShipPickerRow(
                             ship: ship,
                             isSelected: selectedKey == ship.key,
-                            reloadToken: reloadToken
+                            reloadToken: reloadToken,
+                            itemTranslator: itemTranslator
                         )
                     }
                     .buttonStyle(.plain)
@@ -692,6 +758,7 @@ private struct CCUUpgradeShipPickerRow: View {
     let ship: CCUUpgradeCatalogShip
     let isSelected: Bool
     let reloadToken: UUID?
+    let itemTranslator: HangarItemTranslator
 
     var body: some View {
         HStack(spacing: 12) {
@@ -703,7 +770,7 @@ private struct CCUUpgradeShipPickerRow: View {
             )
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(ship.name)
+                Text(ship.displayName(using: itemTranslator))
                     .font(.headline)
                     .foregroundStyle(.primary)
 
@@ -861,7 +928,7 @@ private struct CCUUpgradeMetricLabel: View {
 private struct CCUUpgradeRouteWarningView: View {
     var body: some View {
         Label {
-            Text("This chain includes at least one CCU that is not purchasable right now.")
+            Text("Includes an unavailable CCU.")
                 .font(.subheadline)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -880,6 +947,7 @@ private struct CCUUpgradeStepRow: View {
     let number: Int
     let step: CCUUpgradeCandidate
     let paymentRequirement: CCUUpgradePaymentRequirement?
+    let itemTranslator: HangarItemTranslator
     let onExclude: () -> Void
 
     @State private var showsDetails = false
@@ -887,7 +955,7 @@ private struct CCUUpgradeStepRow: View {
     var body: some View {
         DisclosureGroup(isExpanded: $showsDetails) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(step.title)
+                Text(step.displayTitle(using: itemTranslator))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -941,7 +1009,8 @@ private struct CCUUpgradeStepRow: View {
                     .frame(width: 17, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(step.routeValueText)
+                    Text(step.routeValueText(using: itemTranslator))
+                        .accessibilityIdentifier("ccu.route.\(step.sourceShip.key).\(step.targetShip.key)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1056,8 +1125,9 @@ private struct CCUCalculationShareSheet: UIViewControllerRepresentable {
 
 @MainActor
 private enum CCUCalculationImageGenerator {
-    static func makeImage(for route: CCUUpgradeRoute) throws -> UIImage {
-        let content = CCUCalculationExportView(route: route)
+    static func makeImage(for route: CCUUpgradeRoute, itemTranslator: HangarItemTranslator, locale: Locale) throws -> UIImage {
+        let content = CCUCalculationExportView(route: route, itemTranslator: itemTranslator)
+            .environment(\.locale, locale)
             .frame(width: 540)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -1069,8 +1139,8 @@ private enum CCUCalculationImageGenerator {
         return image
     }
 
-    static func makePNG(for route: CCUUpgradeRoute) throws -> URL {
-        let image = try makeImage(for: route)
+    static func makePNG(for route: CCUUpgradeRoute, itemTranslator: HangarItemTranslator, locale: Locale) throws -> URL {
+        let image = try makeImage(for: route, itemTranslator: itemTranslator, locale: locale)
         guard let data = image.pngData() else {
             throw CCUCalculationExportError.imageGenerationFailed
         }
@@ -1084,6 +1154,7 @@ private enum CCUCalculationImageGenerator {
 
 private struct CCUCalculationExportView: View {
     let route: CCUUpgradeRoute
+    let itemTranslator: HangarItemTranslator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -1094,7 +1165,7 @@ private struct CCUCalculationExportView: View {
                         .foregroundStyle(Color.accentColor)
                     Text("Best CCU Chain")
                         .font(.title2.weight(.bold))
-                    Text(AppLocalizer.format("%@ to %@", route.sourceShip.name, route.destinationShip.name))
+                    Text(AppLocalizer.format("%@ to %@", route.sourceShip.displayName(using: itemTranslator), route.destinationShip.displayName(using: itemTranslator)))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -1131,7 +1202,8 @@ private struct CCUCalculationExportView: View {
                     CCUCalculationExportStep(
                         number: offset + 1,
                         step: step,
-                        payment: route.paymentRequirement(for: step)
+                        payment: route.paymentRequirement(for: step),
+                        itemTranslator: itemTranslator
                     )
 
                     if offset < route.steps.count - 1 {
@@ -1168,6 +1240,7 @@ private struct CCUCalculationExportStep: View {
     let number: Int
     let step: CCUUpgradeCandidate
     let payment: CCUUpgradePaymentRequirement?
+    let itemTranslator: HangarItemTranslator
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -1178,7 +1251,7 @@ private struct CCUCalculationExportStep: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(step.routeValueText)
+                    Text(step.routeValueText(using: itemTranslator))
                         .font(.headline)
                     Spacer()
                     Text(step.kind.title)

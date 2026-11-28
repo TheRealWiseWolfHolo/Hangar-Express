@@ -369,7 +369,7 @@ nonisolated struct RemoteHangarItemTranslationClient: Sendable {
             dictionaryVersion: dictionaryVersion,
             isPremiumSubscriber: isPremiumSubscriber
         )
-        let (data, response) = try await urlSession.data(for: request)
+        let (data, response) = try await BoundedHTTP.data(for: request, session: urlSession, content: .json)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw RemoteHangarItemTranslationClientError.invalidResponse
         }
@@ -512,7 +512,7 @@ actor RemoteHangarItemTranslationSubmissionStore {
             "submission-state.json",
             isDirectory: false
         )
-        if let data = try? Data(contentsOf: stateURL),
+        if let data = try? BoundedJSON.read(stateURL),
            let decoded = try? JSONDecoder().decode(
                RemoteHangarItemTranslationSubmissionState.self,
                from: data

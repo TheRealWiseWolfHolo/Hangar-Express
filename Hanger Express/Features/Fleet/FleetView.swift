@@ -632,7 +632,6 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
     case resetCharacter
     case eventCalendar
     case referrals
-    case feedback
 
     var id: Self { self }
 
@@ -652,8 +651,6 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
             return AppLocalizer.string("Referrals")
         case .eventCalendar:
             return AppLocalizer.string("Event Calendar")
-        case .feedback:
-            return AppLocalizer.string("Feedback")
         }
     }
 
@@ -673,8 +670,6 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
             return "person.2.badge.plus"
         case .eventCalendar:
             return "calendar.badge.clock"
-        case .feedback:
-            return "envelope.badge"
         }
     }
 
@@ -682,7 +677,7 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .wbccuDeals, .referrals:
             return true
-        case .allShips, .authorizedDevices, .ccuChainCalculator, .resetCharacter, .eventCalendar, .feedback:
+        case .allShips, .authorizedDevices, .ccuChainCalculator, .resetCharacter, .eventCalendar:
             return false
         }
     }
@@ -695,7 +690,6 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
             || self == .resetCharacter
             || self == .eventCalendar
             || self == .referrals
-            || self == .feedback
     }
 }
 
@@ -2053,9 +2047,6 @@ private struct AllShipsLoadingView: View {
             Text(AppLocalizer.string("Loading all ships"))
                 .font(.headline)
 
-            Text(AppLocalizer.string("Loading the hosted ship catalog."))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
@@ -2350,7 +2341,7 @@ private struct FleetShipHeroCard: View {
         .alert("Ship Info Incomplete", isPresented: $showsCatalogWarning) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(ship.catalogWarning ?? AppLocalizer.string("Ship info incomplete. Please send the dev a screenshot so it can be patched."))
+            Text("Ship details incomplete.")
         }
     }
 
@@ -2479,7 +2470,7 @@ private struct FleetShipCompactCard: View {
                             .lineLimit(1)
 
                         if ship.catalogWarning != nil {
-                            Text("Info incomplete. Send screenshot.")
+                            Text("Incomplete details")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(Color.orange.opacity(0.95))
                                 .lineLimit(2)
@@ -2509,7 +2500,7 @@ private struct FleetShipCompactCard: View {
         .alert("Ship Info Incomplete", isPresented: $showsCatalogWarning) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(ship.catalogWarning ?? AppLocalizer.string("Ship info incomplete. Please send the dev a screenshot so it can be patched."))
+            Text("Ship details incomplete.")
         }
     }
 

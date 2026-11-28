@@ -37,6 +37,14 @@ a separate preview and can send a message without any log or device details.
 
 ## Interpreting a report
 
+`refresh.complete` means all sections requested in that refresh succeeded.
+`refresh.partial` is a warning that requested sections failed and saved data was
+retained where available. Historical failures in other sections stay in the cache
+but do not cause an error or sign-in prompt for this refresh.
+
+Successful later pages do not each receive a detailed network entry. A missing
+page-success entry alone does not prove that the page was skipped.
+
 A proxy flag cannot identify every VPN. Clock offset estimates include transit
 time. Missing metrics do not identify a failure phase, and old reports cannot gain
 new fields retrospectively. Reproduce the problem with the updated build.

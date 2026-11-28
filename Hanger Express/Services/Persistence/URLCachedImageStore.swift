@@ -50,6 +50,8 @@ actor URLCachedImageStore: RemoteImageCaching {
 
     private let cache: URLCache
     private let session: URLSession
+    private var diskBudget: CacheDiskBudget
+    private let imagePipelines = ResourceGate(limit: 4)
     private let remoteDirectoryURL: URL
     private let compositeDirectoryURL: URL
     private let fleetCardDirectoryURL: URL
@@ -90,6 +92,7 @@ actor URLCachedImageStore: RemoteImageCaching {
         self.cache = cache
 
         let rootDirectoryURL = storageDirectoryURL ?? Self.makeStorageDirectoryURL(fileManager: .default)
+        diskBudget = CacheDiskBudget(directory: rootDirectoryURL, maximumBytes: ResourceLimits.processedImageDiskBytes)
         remoteDirectoryURL = rootDirectoryURL.appendingPathComponent("Remote", isDirectory: true)
         compositeDirectoryURL = rootDirectoryURL.appendingPathComponent("Composite", isDirectory: true)
         fleetCardDirectoryURL = rootDirectoryURL.appendingPathComponent("FleetCards", isDirectory: true)
@@ -162,7 +165,8 @@ actor URLCachedImageStore: RemoteImageCaching {
         displayScale: CGFloat = 1,
         maxRetries: Int = 5
     ) async throws -> UIImage {
-        let normalizedTargetSize = Self.normalizedPointSize(targetPointSize)
+        let displayScale = Self.normalizedScale(displayScale)
+        let normalizedTargetSize = Self.boundedPointSize(targetPointSize, displayScale: displayScale)
         let compositeDescriptor = compositeCacheDescriptor(
             sourceURL: sourceURL,
             targetURL: targetURL,
@@ -215,6 +219,10 @@ actor URLCachedImageStore: RemoteImageCaching {
         displayScale: CGFloat = 1,
         maxRetries: Int = 5
     ) async throws -> UIImage {
+        let displayScale = Self.normalizedScale(displayScale)
+        let recipe = FleetCardBaseSnapshotRecipe(style: recipe.style,
+            pointSize: Self.boundedPointSize(recipe.pointSize, displayScale: displayScale),
+            manufacturerName: recipe.manufacturerName, backdropURL: recipe.backdropURL, logoURL: recipe.logoURL)
         let descriptor = fleetCardCacheDescriptor(for: recipe, displayScale: displayScale)
 
         remember(descriptor)
@@ -322,6 +330,9 @@ actor URLCachedImageStore: RemoteImageCaching {
         maxRetries: Int,
         version: Version
     ) async throws -> UIImage {
+        try await imagePipelines.acquire()
+        defer { Task { await imagePipelines.release() } }
+        try Task.checkCancellation()
         let data = try await resolvedImageData(for: url, maxRetries: maxRetries)
         let image = try await decodeImage(
             from: data,
@@ -481,12 +492,14 @@ actor URLCachedImageStore: RemoteImageCaching {
             let task: Task<(Data, HTTPURLResponse), Error>
             if let pending = validationTasks[hash] { task = pending }
             else {
-                let session = session
+                let session = session, gate = imagePipelines
                 task = Task {
+                    try await gate.acquire()
+                    defer { Task { await gate.release() } }
                     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
                     if let etag = old.etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
                     else if let modified = old.lastModified { request.setValue(modified, forHTTPHeaderField: "If-Modified-Since") }
-                    let (data, response) = try await session.data(for: request)
+                    let (data, response) = try await BoundedHTTP.data(for: request, session: session, maximumBytes: ResourceLimits.imageBytes, content: .image)
                     guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, response)
                 }
@@ -502,7 +515,8 @@ actor URLCachedImageStore: RemoteImageCaching {
                     var updated = old; updated.validatedAt = .now
                     writeFreshness(updated, url: url)
                 } else {
-                    guard (200..<300).contains(response.statusCode), Self.isImageData(data) else { throw URLError(.cannotDecodeContentData) }
+                    guard (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+                    try RemoteImagePolicy.validate(data)
                     let updated = Self.makeFreshness(data: data, response: response)
                     if updated.fingerprint != old.fingerprint {
                         invalidateSources([url], removeRaw: true)
@@ -528,7 +542,7 @@ actor URLCachedImageStore: RemoteImageCaching {
     private func readFreshness(url: URL) -> Freshness? {
         let hash = Self.hash(url.absoluteString)
         if let value = freshness[hash] { return value }
-        if let data = try? Data(contentsOf: metadataURL(url)), let value = try? JSONDecoder().decode(Freshness.self, from: data) {
+        if let data = try? BoundedFile.read(metadataURL(url), maximumBytes: 65_536), let value = try? JSONDecoder().decode(Freshness.self, from: data) {
             freshness[hash] = value; return value
         }
         // Migrate legacy processed files without discarding them. Their oldest
@@ -547,7 +561,7 @@ actor URLCachedImageStore: RemoteImageCaching {
         freshness[Self.hash(url.absoluteString)] = value
         let file = metadataURL(url)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(value) { try? data.write(to: file, options: .atomic) }
+        if let data = try? JSONEncoder().encode(value) { try? diskBudget.write(data, to: file) }
     }
     private nonisolated static func makeFreshness(data: Data, response: URLResponse) -> Freshness {
         let http = response as? HTTPURLResponse
@@ -557,15 +571,13 @@ actor URLCachedImageStore: RemoteImageCaching {
     private nonisolated static func fingerprint(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
-    private nonisolated static func isImageData(_ data: Data) -> Bool {
-        data.isLikelySVGImageData || CGImageSourceCreateWithData(data as CFData, nil) != nil
-    }
-
     private func resolvedImageData(for url: URL, maxRetries: Int) async throws -> Data {
         let request = Self.makeRequest(for: url)
 
         if let cachedResponse = cache.cachedResponse(for: request),
            !cachedResponse.data.isEmpty {
+            do { try RemoteImagePolicy.validate(cachedResponse.data) }
+            catch { cache.removeCachedResponse(for: request); throw error }
             if freshness[Self.hash(url.absoluteString)] == nil {
                 writeFreshness(Self.makeFreshness(data: cachedResponse.data, response: cachedResponse.response), url: url)
             }
@@ -578,7 +590,7 @@ actor URLCachedImageStore: RemoteImageCaching {
         for attempt in 1 ... attempts {
             try Task.checkCancellation()
             do {
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await BoundedHTTP.data(for: request, session: session, maximumBytes: ResourceLimits.imageBytes, content: .image)
 
                 if let httpResponse = response as? HTTPURLResponse,
                    !(200 ..< 300).contains(httpResponse.statusCode) {
@@ -586,7 +598,7 @@ actor URLCachedImageStore: RemoteImageCaching {
                 }
 
                 try Task.checkCancellation()
-                guard Self.isImageData(data) else { throw URLError(.cannotDecodeContentData) }
+                try RemoteImagePolicy.validate(data)
                 writeFreshness(Self.makeFreshness(data: data, response: response), url: url)
                 cache.storeCachedResponse(
                     CachedURLResponse(response: response, data: data),
@@ -597,6 +609,7 @@ actor URLCachedImageStore: RemoteImageCaching {
             } catch {
                 if Task.isCancelled || error is CancellationError { throw CancellationError() }
                 lastError = error
+                if error is ResourceLimitError { throw error }
 
                 guard attempt < attempts else {
                     break
@@ -615,7 +628,8 @@ actor URLCachedImageStore: RemoteImageCaching {
         sourceURL: URL,
         targetPixelSize: CGSize?
     ) async throws -> UIImage {
-        if sourceURL.isSVGImageURL || data.isLikelySVGImageData {
+        try RemoteImagePolicy.validate(data)
+        if data.isLikelySVGImageData {
             return try await SVGImageRasterizer.rasterize(
                 svgData: data,
                 targetPixelSize: targetPixelSize
@@ -633,32 +647,15 @@ actor URLCachedImageStore: RemoteImageCaching {
             throw RemoteImageStoreError.invalidImageData(nil)
         }
 
-        if let targetPixelSize {
-            let maxDimension = Int(max(targetPixelSize.width, targetPixelSize.height).rounded(.up))
-            if maxDimension > 0,
-               let cgImage = CGImageSourceCreateThumbnailAtIndex(
-                   imageSource,
-                   0,
-                   [
-                       kCGImageSourceCreateThumbnailFromImageAlways: true,
-                       kCGImageSourceCreateThumbnailWithTransform: true,
-                       kCGImageSourceShouldCacheImmediately: true,
-                       kCGImageSourceThumbnailMaxPixelSize: maxDimension
-                   ] as CFDictionary
-               ) {
-                return UIImage(cgImage: cgImage)
-            }
-        }
-
-        if let cgImage = CGImageSourceCreateImageAtIndex(
-            imageSource,
-            0,
-            [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-        ) {
-            return UIImage(cgImage: cgImage)
-        }
-
-        throw RemoteImageStoreError.invalidImageData(nil)
+        let target = RemoteImagePolicy.outputSize(targetPixelSize)
+        let maxDimension = Int(max(target.width, target.height))
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxDimension
+        ] as CFDictionary) else { throw RemoteImageStoreError.invalidImageData(nil) }
+        return UIImage(cgImage: cgImage)
     }
 
     private func loadCompositeSliceImage(
@@ -822,16 +819,17 @@ actor URLCachedImageStore: RemoteImageCaching {
             throw RemoteImageStoreError.unexpectedFailure(fileURL)
         }
 
-        try data.write(to: fileURL, options: .atomic)
+        guard data.count <= ResourceLimits.imageBytes else { throw ResourceLimitError.tooLarge }
+        try diskBudget.write(data, to: fileURL)
     }
 
     private func loadPersistedImage(at fileURL: URL) -> UIImage? {
-        guard let data = try? Data(contentsOf: fileURL),
-              let image = UIImage(data: data) else {
-            return nil
-        }
-
-        return image
+        do {
+            try diskBudget.enforce()
+            let data = try BoundedFile.read(fileURL, maximumBytes: ResourceLimits.imageBytes)
+            try RemoteImagePolicy.validate(data)
+            return try decodeRasterImage(from: data, targetPixelSize: nil)
+        } catch { return nil }
     }
 
     private func storeInMemory(_ image: UIImage, identifier: String) {
@@ -863,6 +861,7 @@ actor URLCachedImageStore: RemoteImageCaching {
         }
 
         try? FileManager.default.removeItem(at: url)
+        diskBudget.invalidateIndex()
     }
 
     private func cancelInFlightTasks() {
@@ -960,18 +959,19 @@ actor URLCachedImageStore: RemoteImageCaching {
             return nil
         }
 
-        let normalizedPointSize = normalizedPointSize(pointSize)
-        return CGSize(
-            width: ceil(normalizedPointSize.width * max(displayScale, 1)),
-            height: ceil(normalizedPointSize.height * max(displayScale, 1))
-        )
+        let scale = normalizedScale(displayScale)
+        let points = boundedPointSize(pointSize, displayScale: scale)
+        return RemoteImagePolicy.outputSize(CGSize(width: points.width * scale, height: points.height * scale))
     }
 
-    private nonisolated static func normalizedPointSize(_ size: CGSize) -> CGSize {
-        CGSize(
-            width: max(1, size.width.rounded(.up)),
-            height: max(1, size.height.rounded(.up))
-        )
+    private nonisolated static func normalizedScale(_ scale: CGFloat) -> CGFloat {
+        scale.isFinite ? min(max(scale, 1), 4) : 1
+    }
+
+    private nonisolated static func boundedPointSize(_ size: CGSize, displayScale: CGFloat) -> CGSize {
+        let scale = normalizedScale(displayScale)
+        let pixels = RemoteImagePolicy.outputSize(CGSize(width: max(1, size.width) * scale, height: max(1, size.height) * scale))
+        return CGSize(width: pixels.width / scale, height: pixels.height / scale)
     }
 
     private nonisolated static func cacheVariantKey(for pixelSize: CGSize?) -> String {
@@ -1000,7 +1000,7 @@ actor URLCachedImageStore: RemoteImageCaching {
 
         return URLCache(
             memoryCapacity: 64 * 1024 * 1024,
-            diskCapacity: 512 * 1024 * 1024,
+            diskCapacity: 128 * 1024 * 1024,
             diskPath: diskPath
         )
     }
@@ -1032,7 +1032,7 @@ private extension URL {
     }
 }
 
-private extension Data {
+extension Data {
     nonisolated var isLikelySVGImageData: Bool {
         let sampleLength = Swift.min(count, 1024)
         guard sampleLength > 0 else {
@@ -1052,16 +1052,30 @@ private extension Data {
 
 @MainActor
 private final class SVGImageRasterizer: NSObject, WKNavigationDelegate {
+    private static let permits = ResourceGate(limit: 2)
     private var navigationContinuation: CheckedContinuation<Void, Error>?
+    private var snapshotContinuation: CheckedContinuation<UIImage, Error>?
+    private var failure: Error?
     private var webView: WKWebView?
 
     static func rasterize(svgData: Data, targetPixelSize: CGSize?) async throws -> UIImage {
+        try await permits.acquire()
+        defer { Task { await permits.release() } }
         let rasterizer = SVGImageRasterizer()
-        return try await rasterizer.rasterize(svgData: svgData, targetPixelSize: targetPixelSize)
+        return try await withTaskCancellationHandler {
+            try await rasterizer.rasterize(svgData: svgData, targetPixelSize: targetPixelSize)
+        } onCancel: { Task { @MainActor in rasterizer.cancel(CancellationError()) } }
     }
 
     private func rasterize(svgData: Data, targetPixelSize: CGSize?) async throws -> UIImage {
-        let viewportSize = Self.viewportSize(for: targetPixelSize)
+        try Task.checkCancellation()
+        try RemoteImagePolicy.validate(svgData)
+        let timer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            self?.cancel(URLError(.timedOut))
+        }
+        defer { timer.cancel(); self.webView?.stopLoading(); self.webView?.navigationDelegate = nil; self.webView = nil }
+        let viewportSize = RemoteImagePolicy.outputSize(targetPixelSize)
         let webView = Self.makeWebView(size: viewportSize)
         webView.navigationDelegate = self
         self.webView = webView
@@ -1072,32 +1086,29 @@ private final class SVGImageRasterizer: NSObject, WKNavigationDelegate {
                 webView.loadHTMLString(Self.htmlDocument(for: svgData), baseURL: nil)
             }
 
+            try Task.checkCancellation()
+            if let failure { throw failure }
             let configuration = WKSnapshotConfiguration()
             configuration.rect = CGRect(origin: .zero, size: viewportSize)
             configuration.afterScreenUpdates = true
+            // snapshotWidth is in points; WebKit uses the display scale for
+            // backing pixels. Bound the resulting bitmap, including Retina.
+            let scale = max(1, webView.traitCollection.displayScale)
+            configuration.snapshotWidth = NSNumber(value: Double(viewportSize.width / scale))
 
             let image = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UIImage, Error>) in
-                webView.takeSnapshot(with: configuration) { image, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                        return
-                    }
-
-                    guard let image else {
-                        continuation.resume(
-                            throwing: RemoteImageStoreError.invalidImageData(nil)
-                        )
-                        return
-                    }
-
-                    continuation.resume(returning: image)
+                snapshotContinuation = continuation
+                webView.takeSnapshot(with: configuration) { [weak self] image, error in
+                    guard let self, let pending = self.snapshotContinuation else { return }
+                    self.snapshotContinuation = nil
+                    if let error { pending.resume(throwing: error) }
+                    else if let image { pending.resume(returning: image) }
+                    else { pending.resume(throwing: RemoteImageStoreError.invalidImageData(nil)) }
                 }
             }
 
-            self.webView = nil
             return image
         } catch {
-            self.webView = nil
             throw error
         }
     }
@@ -1117,22 +1128,17 @@ private final class SVGImageRasterizer: NSObject, WKNavigationDelegate {
         navigationContinuation = nil
     }
 
-    private static func viewportSize(for targetPixelSize: CGSize?) -> CGSize {
-        guard let targetPixelSize,
-              targetPixelSize.width > 0,
-              targetPixelSize.height > 0 else {
-            return CGSize(width: 1024, height: 1024)
-        }
-
-        return CGSize(
-            width: max(1, targetPixelSize.width.rounded(.up)),
-            height: max(1, targetPixelSize.height.rounded(.up))
-        )
+    private func cancel(_ error: Error) {
+        failure = error
+        webView?.stopLoading()
+        navigationContinuation?.resume(throwing: error); navigationContinuation = nil
+        snapshotContinuation?.resume(throwing: error); snapshotContinuation = nil
     }
 
     private static func makeWebView(size: CGSize) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -1148,6 +1154,7 @@ private final class SVGImageRasterizer: NSObject, WKNavigationDelegate {
         <html>
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
           <style>
             html, body {
               margin: 0;

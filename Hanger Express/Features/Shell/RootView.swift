@@ -68,7 +68,7 @@ struct RootView: View {
         .alert("Refresh Debug Report Copied", isPresented: $didCopyRefreshDebugReport) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The refresh diagnostics log was copied to the clipboard so the tester can send it to you.")
+            Text("Review before sharing.")
         }
     }
 

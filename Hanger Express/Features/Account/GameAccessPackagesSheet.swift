@@ -28,8 +28,6 @@ struct GameAccessPackagesSheet: View {
                         }
                     }
                     .padding(.vertical, 4)
-                } footer: {
-                    Text("Access status comes from your last Account refresh.")
                 }
 
                 Section {
@@ -64,7 +62,7 @@ struct GameAccessPackagesSheet: View {
                 } header: {
                     Text("Game Packages")
                 } footer: {
-                    Text("Packages are matched from your saved Hangar contents. Refresh Hangar to update this list.")
+                    Text("Saved data. Refresh Account or Hangar to update.")
                 }
             }
             .listStyle(.insetGrouped)

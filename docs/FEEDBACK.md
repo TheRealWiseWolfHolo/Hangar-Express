@@ -1,8 +1,7 @@
 # Email feedback
 
-Open **Account → Tools → Feedback** or **Settings → Help & Feedback**. Feedback is
-available to Standard and Early Access users. The recipient appears in the form;
-replies go to the user's sending mailbox.
+Open **Settings → Help & Feedback**. Feedback is available to Standard and Early
+Access users. Replies go to the user's sending mailbox.
 
 ## What is included
 
@@ -35,7 +34,7 @@ claim successful delivery.
 
 Without Apple Mail, an explanation opens before the system share sheet. It offers
 message text, `feedback-message.txt`, and all selected attachments. Users must
-choose a mail app, enter the displayed recipient, and check the final message.
+choose a mail app, enter the recipient shown in the prompt, and check the final message.
 Other apps decide which shared items they accept.
 
 Share files use a protected, backup-excluded temporary directory and are cleaned

@@ -4,21 +4,31 @@
 
 ### English
 
-- Send email feedback from Account Tools or Settings. Logs and device details start off; selected screenshots and logs can be previewed before sending.
-- Keep the support address in private build configuration. Public source and tests contain no real support address.
-- Open supported Alipay and WeChat Pay HTTPS pages inside checkout. Payment-app links still open the installed app.
-- Check the trusted RSI page, current document, and checkout session before using native credentials or accepting checkout messages.
-- Isolate browser cookies and keep authenticated redirects on the original trusted HTTPS origin.
-- Redact and limit support reports. Copied diagnostics are local-only and expire after ten minutes.
+- Protect your account with stronger sign-in, checkout, and saved-data security. App previews hide your account details.
+- Turn on App Lock in Settings to unlock with Face ID, Touch ID, or your device passcode.
+- Choose a ship and color for the unlock animation, and adjust its speed in Privacy & Security settings.
+- Send feedback from Settings. You can choose whether to include device information, diagnostic logs, and screenshots, and review them before sending.
+- Open Buy Back items to see their contents and available prices before checkout. Upgrade details show the source and target ships, with estimates clearly labeled.
+- Improved checkout support for Alipay and WeChat Pay, including opening supported payment apps. You can also open the RSI cart in your browser.
+- Fixed WBCCU refresh and improved checkout cart preparation. Check your cart and prices before paying.
+- The CCU calculator now excludes all copies of the same upgrade together and shows available Chinese ship names.
+- Manage the English-to-Chinese offline translation model in Settings and check its availability.
+- Your account profile uses your RSI dashboard name and organization. Hangar Log refreshes when you open it.
+- Fixed misleading refresh errors and made screens simpler and easier to read.
 
 ### 简体中文
 
-- 在账户工具或设置中发送邮件反馈。日志和设备信息默认不附上；发送前可预览所选截图及日志。
-- 通过私有构建配置设置支持邮箱；公开源码和测试不包含真实邮箱地址。
-- 在应用内结账时打开受支持的支付宝和微信支付 HTTPS 页面；支付应用链接仍会打开对应应用。
-- 使用本机保存的凭据或接受结账消息前，检查 RSI 来源、当前页面及结账会话。
-- 隔离浏览器 Cookie；已认证请求仅允许重定向至原受信任 HTTPS 来源。
-- 过滤并限制支持报告的内容。复制的诊断仅保留在本机剪贴板，十分钟后过期。
+- 加强登录、结账和本地账户数据的安全保护。应用预览会隐藏账户详情。
+- 在设置中开启应用锁，使用面容 ID、触控 ID 或设备密码解锁。
+- 在“隐私与安全”设置中选择解锁动画的舰船和颜色，并调整动画速度。
+- 在设置中发送反馈。你可以选择是否附上设备信息、诊断日志和截图，并在发送前预览。
+- 打开回购物品即可在结账前查看包含内容和可用价格。升级详情会显示原始舰船和目标舰船，并清楚标注估算价格。
+- 改进对支付宝和微信支付结账的支持，包括打开受支持的支付应用。你也可以在浏览器中打开 RSI 购物车。
+- 修复 WBCCU 优惠刷新问题，并改进结账时的购物车准备流程。付款前请核对购物车和价格。
+- CCU 计算器现在会一起排除相同升级的所有副本，并显示已有的舰船中文名称。
+- 在设置中管理英译中离线翻译模型，并检查模型是否可用。
+- 账户资料使用 RSI 账户主页中的名称和组织。打开机库日志时会刷新日志。
+- 修复误导性的刷新错误提示，并精简界面内容，让信息更易阅读。
 
 ## v1.1.1
 

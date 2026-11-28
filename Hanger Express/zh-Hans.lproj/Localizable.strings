@@ -41,6 +41,19 @@
 "Hangar" = "机库";
 "Fleet" = "舰队";
 "Buy Back" = "回购";
+"Buy Back Details" = "回购详情";
+"Loading Buy Back details…" = "正在加载回购详情…";
+"Buy Back details unavailable" = "无法加载回购详情";
+"Sign in to RSI again to load these details." = "请重新登录 RSI 以加载详情。";
+"Buy Back Price" = "回购价格";
+"Catalog estimate" = "目录估算价";
+"Confirm the final price at RSI checkout." = "请在 RSI 结账时确认最终价格。";
+"From Ship" = "原始舰船";
+"To Ship" = "目标舰船";
+"Price unavailable" = "价格未知";
+"RSI didn’t list the contents." = "RSI 未列出包含的物品。";
+"Pledge Description" = "认购说明";
+"Continue to Checkout" = "继续结账";
 "Account" = "账户";
 "Hangar Log" = "机库日志";
 "Complete" = "已完成";
@@ -562,7 +575,6 @@
 "Exclude" = "排除此 CCU";
 "Excluded CCUs" = "已排除的 CCU";
 "Restore" = "恢复";
-"Restoring a CCU recalculates the path and allows it to be used again." = "恢复 CCU 后会重新计算升级路径，并允许再次使用。";
 "Purchase %@" = "购买 %@";
 "Store credit %@ • New money %@" = "商店信用点 %@ • 新资金 %@";
 "Already in hangar %@" = "已在机库中 %@";
@@ -1121,9 +1133,6 @@
 
 /* Email feedback */
 "Feedback" = "反馈";
-"Email feedback" = "邮件反馈";
-"Copy email address" = "复制邮箱地址";
-"Replies will go to the email address you send from. Your email provider also shares your sender address and display name." = "回复将发送至您的发件邮箱。您的邮件服务商还会提供发件地址和显示名称。";
 "Subject" = "主题";
 "Your message" = "您的留言";
 "Include app and device details" = "附上应用和设备信息";
@@ -1131,14 +1140,13 @@
 "Diagnostic log" = "诊断日志";
 "Preview diagnostic log" = "预览诊断日志";
 "Optional details" = "可选信息";
-"Logs are off by default. They contain sanitized sign-in and refresh events, timestamps, errors and network details, and may still include activity or inventory details. Review the full log before sharing. No additional account request is made." = "日志默认不附上。日志包含已过滤的登录和刷新事件、时间、错误及网络信息，但仍可能包含操作或库存信息。分享前请预览完整日志。此操作不会额外请求账户数据。";
 "Choose screenshots" = "选择截图";
 "Preparing screenshots…" = "正在处理截图…";
 "A selected picture could not be prepared. Choose up to 3 images under 20 MB each, or remove the selection." = "无法处理所选图片。请选择最多 3 张图片，每张小于 20 MB，或移除所选图片。";
 "Remove %@" = "移除 %@";
 "Remove all screenshots" = "移除全部截图";
 "Screenshots — optional" = "截图（可选）";
-"Only pictures you select are included. Images are resized and saved without original filenames or location metadata. Check the preview for personal information visible in the picture." = "只会附上您选择的图片。图片会缩小并重新保存，不保留原文件名或位置信息。请在预览中检查图片上可见的个人信息。";
+"Check the preview for personal information visible in the picture." = "请在预览中检查图片上可见的个人信息。";
 "App and device details" = "应用和设备信息";
 "Not included" = "不附上";
 "Screenshots" = "截图";
@@ -1147,14 +1155,148 @@
 "Continue to Mail" = "继续前往邮件";
 "Share email draft" = "分享邮件草稿";
 "Review before sending" = "发送前确认";
-"Nothing is sent until you send in your email app. Only your message, the details enabled above, and the listed attachments are prepared. Hangar Express does not upload this draft to a feedback server." = "只有在邮件应用中发送后，内容才会发出。此处仅准备您的留言、上方启用的信息和列出的附件。Hangar Express 不会将此草稿上传至反馈服务器。";
 "Use another email app" = "使用其他邮件应用";
-"Apple Mail is not configured. Choose an email app from the share sheet, then use the recipient shown on the Feedback form. Your message is also included as feedback-message.txt, alongside every selected attachment. Check the recipient, message and attachments in your email app before sending." = "尚未配置 Apple 邮件。请从分享菜单选择邮件应用，并使用反馈页面上显示的收件人。您的留言还会保存为 feedback-message.txt，与所选附件一同提供。发送前请在邮件应用中确认收件人、正文和附件。";
+"Apple Mail is not configured. Send the shared draft to %@ in your email app. Review the message and attachments before sending." = "尚未配置 Apple 邮件。请在您的邮件应用中将分享的草稿发送至 %@。发送前请确认正文和附件。";
 "Email draft unavailable" = "无法准备邮件草稿";
 "Your feedback has not been sent. Please try again. Your message and selections are still here." = "您的反馈尚未发送，请重试。您的留言和所选内容仍保留在此处。";
 "Help & Feedback" = "帮助与反馈";
 "Email feedback to the developer, with optional diagnostic logs and screenshots you can review before sending." = "可通过邮件向开发者反馈，并在发送前预览可选的诊断日志和截图。";
 
-"Not configured" = "未配置";
 
 "Feedback email is not configured in this build." = "此版本尚未配置反馈邮箱。";
+
+// Privacy, protected storage, and resource limits
+"The downloaded content exceeds the app's safety limit." = "下载内容超出应用的安全限制。";
+"The downloaded content could not be validated." = "无法验证下载的内容。";
+"This image exceeds the app's safety limits." = "此图片超出应用的安全限制。";
+"Local data was unavailable while your device was locked. It will be retried after unlocking." = "设备锁定时无法保存本地数据，将在解锁后重试。";
+"Enable Face ID, Touch ID, or a device passcode in system settings to use App Lock." = "请在系统设置中启用面容 ID、触控 ID 或设备密码，以使用应用锁。";
+"Unlock Hangar Express." = "解锁机库通。";
+"Change App Lock settings." = "更改应用锁设置。";
+"App Locked" = "应用已锁定";
+"Unlock" = "解锁";
+"Verifying…" = "正在验证…";
+"Account details are hidden in app-switcher previews." = "应用切换预览会隐藏账户信息。";
+"App Previews" = "应用预览";
+"Require Unlock" = "需要解锁";
+"Lock Now" = "立即锁定";
+"App Lock" = "应用锁";
+"Use Face ID, Touch ID, or your device passcode. Changing these settings also requires an unlock." = "使用面容 ID、触控 ID 或设备密码解锁。更改这些设置也需要验证身份。";
+"Privacy & Security" = "隐私与安全";
+"App previews hide account details. Turn on App Lock in Settings to require Face ID, Touch ID, or your device passcode." = "应用预览会隐藏账户信息。可在设置中开启应用锁，使用面容 ID、触控 ID 或设备密码解锁。";
+"Saved account snapshots have stronger device protection and stay out of device backups." = "已保存的账户快照采用更严格的设备保护，且不包含在设备备份中。";
+"Downloads and pictures have safety limits to reduce excessive memory and storage use." = "下载和图片增加安全限制，以减少过度的内存与存储占用。";
+"When App Lock is on, returning from the background or restarting the app requires an unlock." = "开启应用锁后，从后台返回或重新启动应用时需要解锁。";
+
+"Excluding a CCU excludes every copy with the same source and destination ships. Restore allows all copies again." = "排除 CCU 时，会同时排除起点和终点舰船相同的所有副本。恢复后可再次使用这些副本。";
+
+/* Concise interface copy */
+"Unofficial Star Citizen companion. Not affiliated with Cloud Imperium Games." = "非官方星际公民伴侣应用，与 Cloud Imperium Games 无关联。";
+"Enter the characters shown." = "输入图片中的字符。";
+"Experimental checkout. Review every item and price on RSI before paying." = "实验性结账功能。付款前请在 RSI 核对所有物品和价格。";
+"Reason (optional)" = "原因（可选）";
+"Blank uses a general repair reason." = "留空时将使用通用修复原因。";
+"Requires Face ID or device passcode." = "需要面容 ID 或设备密码验证。";
+"Automatic selects your highest-MSRP ship." = "自动选择您拥有的建议售价最高的舰船。";
+"Saved data. Refresh Account or Hangar to update." = "已保存的数据，刷新账户或机库可更新。";
+"RSI rewards • Updated by Account refresh." = "RSI 奖励 · 刷新账户可更新进度。";
+"Refresh Account to update." = "刷新账户可更新。";
+"Applies to every copy of the same upgrade." = "适用于相同升级的所有副本。";
+"Includes an unavailable CCU." = "包含当前无法购买的 CCU。";
+"Ship details incomplete." = "舰船信息不完整。";
+"Incomplete details" = "信息不完整";
+"Standard: 5 entries. Early Access: up to 500." = "标准版：5 条记录。抢先体验：最多 500 条。";
+"Refresh to load your hangar log." = "刷新以加载机库日志。";
+"Refresh to collect log entries." = "刷新以生成日志记录。";
+"Sign in with a saved password to use these actions." = "使用已保存密码登录后可使用这些操作。";
+"No RSI actions available for this pledge." = "此物品暂无可用的 RSI 操作。";
+"Downloads the approved dictionary. Missing terms are translated on-device." = "下载已审核词典，缺失词条在设备上翻译。";
+"Up to 10 accounts. Adding another replaces the oldest." = "最多保存 10 个账户，继续添加会替换最早保存的账户。";
+"Standard: 1 account. Early Access: 10." = "标准版：1 个账户。抢先体验：10 个。";
+"Default: 5 workers. Maximum: 10." = "默认 5 个刷新任务，最多 10 个。";
+"Standard: up to 2 workers. Early Access: 10." = "标准版：最多 2 个刷新任务。抢先体验：10 个。";
+"Closes Settings to preview the loading bar." = "关闭设置以预览加载栏。";
+"Optional support for Hangar Express." = "自愿支持机库通。";
+"Supports this app only, not Star Citizen items or game access." = "仅支持本应用，不包含星际公民物品或游戏权限。";
+"Labs features are experimental and may change, be removed, or become free." = "实验功能可能调整、移除或向所有用户免费开放。";
+"Manage or cancel subscriptions in your Apple Account." = "可在 Apple 账户中管理或取消订阅。";
+"Hidden" = "已隐藏";
+"Unlock on return or restart. Uses Face ID, Touch ID, or device passcode." = "返回或重启应用时解锁，支持面容 ID、触控 ID 或设备密码。";
+"Review before sharing." = "分享前请检查内容。";
+"Translates missing terms on-device. Apple may download a language model." = "缺失词条在设备上翻译，可能需要下载 Apple 语言模型。";
+"Both use the approved dictionary first." = "两种方式都会先使用已审核词典。";
+"Uploads catalog terms and Early Access status. RSI credentials and account IDs are excluded. Unapproved names stay in English." = "上传目录词条和抢先体验状态，不含 RSI 凭据及账户 ID。未审核的名称仍显示英文。";
+"Optional support • Labs features" = "自愿支持 · 实验功能";
+"Developer" = "开发者";
+"Unlock Animation Speed" = "解锁动画速度";
+"Speed" = "速度";
+"Slower" = "减慢";
+"Faster" = "加快";
+"Unlock Ship" = "解锁舰船";
+"Unlock Color" = "解锁动画颜色";
+"White" = "白色";
+"Cyan" = "青色";
+"Blue" = "蓝色";
+"Purple" = "紫色";
+"Pink" = "粉色";
+"Red" = "红色";
+"Orange" = "橙色";
+"Green" = "绿色";
+"Custom" = "自定义";
+"Unable to Open Payment App" = "无法打开支付应用";
+"Back to Checkout" = "返回结账";
+"Open RSI Cart in Browser" = "在浏览器中打开 RSI 购物车";
+"Sign in to the same RSI account in your browser if prompted. Check your RSI orders before retrying a payment." = "如有提示，请在浏览器中登录同一个 RSI 账户。重新付款前，请先查看 RSI 订单。";
+"Make sure the payment app is installed, then try again or choose another payment method." = "请确认已安装支付应用，然后重试或选择其他支付方式。";
+"Esperia Blade" = "埃斯佩里亚 刀锋";
+"Arrow" = "箭矢";
+"Gladius" = "短剑";
+"F7C Hornet Mk II" = "F7C 大黄蜂 Mk II";
+"Sabre" = "军刀";
+"Vanguard Warden" = "先锋守望者";
+"Selected" = "已选";
+
+"Translation Model" = "翻译模型";
+
+"Languages" = "语言";
+
+"English → Simplified Chinese" = "英语 → 简体中文";
+
+"Model Status" = "模型状态";
+
+"Preparing download" = "正在准备下载";
+
+"Checking model" = "正在检查模型";
+
+"Download Model" = "下载模型";
+
+"Check Status" = "检查状态";
+
+"Apple manages these shared language models. To remove them, use iOS Settings → Apps → Translate → Downloaded Languages." = "这些共享语言模型由 Apple 管理。如需删除，请前往 iOS 设置 → App → 翻译 → 已下载的语言（需安装 Apple 翻译 App）。";
+
+"Ready Offline" = "可离线使用";
+
+"Not Downloaded" = "未下载";
+
+"Unavailable on This Device" = "此设备不支持";
+
+"Unable to Check" = "无法检查";
+
+"Download requested. Check status when it finishes." = "已请求下载。完成后请检查状态。";
+
+"Model download did not finish. Try again." = "模型下载未完成，请重试。";
+
+"Unlock Animation" = "解锁动画";
+
+/* 1.1.2 release notes */
+"Protect your account with stronger sign-in, checkout, and saved-data security. App previews hide your account details." = "加强登录、结账和本地账户数据的安全保护。应用预览会隐藏账户详情。";
+"Turn on App Lock in Settings to unlock with Face ID, Touch ID, or your device passcode." = "在设置中开启应用锁，使用面容 ID、触控 ID 或设备密码解锁。";
+"Choose a ship and color for the unlock animation, and adjust its speed in Privacy & Security settings." = "在“隐私与安全”设置中选择解锁动画的舰船和颜色，并调整动画速度。";
+"Send feedback from Settings. You can choose whether to include device information, diagnostic logs, and screenshots, and review them before sending." = "在设置中发送反馈。你可以选择是否附上设备信息、诊断日志和截图，并在发送前预览。";
+"Open Buy Back items to see their contents and available prices before checkout. Upgrade details show the source and target ships, with estimates clearly labeled." = "打开回购物品即可在结账前查看包含内容和可用价格。升级详情会显示原始舰船和目标舰船，并清楚标注估算价格。";
+"Improved checkout support for Alipay and WeChat Pay, including opening supported payment apps. You can also open the RSI cart in your browser." = "改进对支付宝和微信支付结账的支持，包括打开受支持的支付应用。你也可以在浏览器中打开 RSI 购物车。";
+"Fixed WBCCU refresh and improved checkout cart preparation. Check your cart and prices before paying." = "修复 WBCCU 优惠刷新问题，并改进结账时的购物车准备流程。付款前请核对购物车和价格。";
+"The CCU calculator now excludes all copies of the same upgrade together and shows available Chinese ship names." = "CCU 计算器现在会一起排除相同升级的所有副本，并显示已有的舰船中文名称。";
+"Manage the English-to-Chinese offline translation model in Settings and check its availability." = "在设置中管理英译中离线翻译模型，并检查模型是否可用。";
+"Your account profile uses your RSI dashboard name and organization. Hangar Log refreshes when you open it." = "账户资料使用 RSI 账户主页中的名称和组织。打开机库日志时会刷新日志。";
+"Fixed misleading refresh errors and made screens simpler and easier to read." = "修复误导性的刷新错误提示，并精简界面内容，让信息更易阅读。";

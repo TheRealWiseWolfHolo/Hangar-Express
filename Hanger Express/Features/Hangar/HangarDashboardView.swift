@@ -1566,12 +1566,12 @@ struct HangarPackageDetailView: View {
                         if appModel.session?.isReadOnly == true {
                             Text("Gift, upgrade, and reclaim are disabled for this read-only account.")
                         } else {
-                            Text("Grey actions need a fresh sign-in with saved credentials before Hangar Express can send live RSI requests.")
+                            Text("Sign in with a saved password to use these actions.")
                         }
                     } else if hasAnySupportedLiveAction {
-                        Text("Hangar Express will confirm with Face ID or your iPhone passcode before sending any live RSI action.")
+                        Text("Requires Face ID or device passcode.")
                     } else {
-                        Text("This pledge does not currently support gift, upgrade, or reclaim actions through RSI.")
+                        Text("No RSI actions available for this pledge.")
                     }
                 }
             }

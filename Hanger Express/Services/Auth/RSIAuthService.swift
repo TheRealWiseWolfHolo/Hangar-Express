@@ -30,7 +30,7 @@ actor RSIAuthService: AuthenticationServicing {
         referrerReferralCode
         status
         tmid
-        username
+        username: nickname
         syncToken
       }
     }
@@ -46,7 +46,7 @@ actor RSIAuthService: AuthenticationServicing {
         referrerReferralCode
         status
         tmid
-        username
+        username: nickname
         syncToken
       }
     }
@@ -928,7 +928,7 @@ private enum AccountSessionClient {
           avatar
           displayname
           email
-          username
+          username: nickname
         }
       }
     }
@@ -981,7 +981,7 @@ private enum AccountSessionClient {
             ]
         )
 
-        let (data, response) = try await session.data(for: request, delegate: RSIAuthenticatedRedirectDelegate(cookies: cookies))
+        let (data, response) = try await BoundedHTTP.data(for: request, session: session, delegate: RSIAuthenticatedRedirectDelegate(cookies: cookies), content: .json)
         guard let httpResponse = response as? HTTPURLResponse, RSISecurityPolicy.sameOrigin(request.url, httpResponse.url) else {
             throw AuthenticationError.unavailable(
                 """

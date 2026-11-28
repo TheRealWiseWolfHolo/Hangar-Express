@@ -57,7 +57,7 @@ struct ReferralRewardsView: View {
                                 rewardCard(reward)
                             }
                         }
-                        Text(AppLocalizer.string("Rewards shown are from RSI's referral program. Your progress updates with Refresh Account."))
+                        Text(AppLocalizer.string("RSI rewards • Updated by Account refresh."))
                             .font(.footnote).foregroundStyle(.secondary)
                     } else if isLoading {
                         ProgressView().frame(maxWidth: .infinity).padding()
@@ -113,11 +113,9 @@ struct ReferralRewardsView: View {
                 }
             } else if ladder == .legacy && !stats.hasLegacyLadder {
                 Text(AppLocalizer.string("View Only")).font(.headline)
-                Text(AppLocalizer.string("The legacy ladder is not available for this account. You can still browse its rewards."))
-                    .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text(AppLocalizer.string("Referral count unavailable")).font(.headline)
-                Text(AppLocalizer.string("Use Refresh Account to update your referral progress."))
+                Text(AppLocalizer.string("Refresh Account to update."))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }

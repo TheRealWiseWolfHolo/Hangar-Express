@@ -8,6 +8,21 @@ import UIKit
 struct ImageCacheTests {
     let resources = TestResources()
 
+    @Test func oversizedCachedAndNetworkImagesCannotReachTheDecoder() async throws {
+        let url = URL(string: "https://example.invalid/oversized.jpg")!
+        let oversized = Data(repeating: 65, count: ResourceLimits.imageBytes + 1)
+        let cache = URLCache(memoryCapacity: 32 * 1_024 * 1_024, diskCapacity: 0)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/jpeg"])!
+        cache.storeCachedResponse(CachedURLResponse(response: response, data: oversized), for: URLRequest(url: url))
+        let session = resources.session { _ in (response, oversized) }
+        let store = URLCachedImageStore(cache: cache, session: session, storageDirectoryURL: resources.temporaryDirectory())
+        for _ in 0..<2 {
+            do { _ = try await store.image(for: url, maxRetries: 1); Issue.record("Oversized image decoded") }
+            catch { #expect(error is ResourceLimitError) }
+        }
+        #expect(cache.cachedResponse(for: URLRequest(url: url)) == nil)
+    }
+
     @Test func expiredProcessedImageDisplaysWithoutWaitingForNetworkValidation() async throws {
         let root = resources.temporaryDirectory()
         let url = URL(string: "https://example.invalid/warm-but-expired.jpg")!

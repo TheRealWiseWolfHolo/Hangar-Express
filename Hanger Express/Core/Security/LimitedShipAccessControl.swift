@@ -555,7 +555,7 @@ nonisolated struct LimitedShipTrustedTimeProvider: Sendable {
                 request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
                 request.timeoutInterval = 8
 
-                let (_, response) = try await URLSession.shared.data(for: request)
+                let (_, response) = try await BoundedHTTP.data(for: request, session: .shared, maximumBytes: 65_536)
                 guard let httpResponse = response as? HTTPURLResponse,
                       let dateHeader = httpResponse.value(forHTTPHeaderField: "Date"),
                       let date = Self.httpDateFormatter.date(from: dateHeader) else {

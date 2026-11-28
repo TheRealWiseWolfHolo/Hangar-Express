@@ -28,7 +28,7 @@ actor HostedEventCalendarClient {
     }
 
     func cachedFeed() -> EventCalendarFeed? {
-        guard let data = try? Data(contentsOf: cacheURL) else {
+        guard let data = try? BoundedJSON.read(cacheURL) else {
             return nil
         }
         return try? Self.decodeFeed(from: data)
@@ -41,7 +41,7 @@ actor HostedEventCalendarClient {
             do {
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (data, response) = try await urlSession.data(for: request)
+                let (data, response) = try await BoundedHTTP.data(for: request, session: urlSession, content: .json)
                 guard let httpResponse = response as? HTTPURLResponse,
                       (200..<300).contains(httpResponse.statusCode) else {
                     throw HostedEventCalendarError.unavailable("The server returned an invalid response.")
@@ -67,6 +67,7 @@ actor HostedEventCalendarClient {
     }
 
     nonisolated static func decodeFeed(from data: Data) throws -> EventCalendarFeed {
+        try BoundedJSON.validate(data)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()

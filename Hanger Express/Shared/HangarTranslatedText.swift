@@ -169,6 +169,7 @@ private struct HangarTranslationRevealText: View {
     let animatesChanges: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appPrivacyScene) private var privacyScene
     @State private var displayedText: String
     @State private var previousText: String?
     @State private var revealProgress: CGFloat = 1
@@ -177,6 +178,8 @@ private struct HangarTranslationRevealText: View {
     @State private var measuredPreviousHeight: CGFloat?
     @State private var visibleHeight: CGFloat?
     @State private var cleanupTask: Task<Void, Never>?
+
+    private var defersAnimation: Bool { privacyScene?.defersTranslationAnimations ?? false }
 
     init(text: String, animatesChanges: Bool) {
         self.text = text
@@ -253,7 +256,26 @@ private struct HangarTranslationRevealText: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(displayedText))
         .onChange(of: text) { _, newText in
+            guard !defersAnimation else { return }
             transition(to: newText)
+        }
+        .onChange(of: defersAnimation) { _, shouldDefer in
+            if shouldDefer {
+                // Roll back an interrupted wipe while covered. The latest input
+                // is replayed only after the scene's actual reveal completes.
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    if let previousText {
+                        displayedText = previousText
+                        measuredCurrentHeight = measuredPreviousHeight
+                        measuredCurrentText = previousText
+                    }
+                    finishTransition()
+                }
+            } else {
+                transition(to: text)
+            }
         }
         .onChange(of: reduceMotion) { _, shouldReduceMotion in
             guard shouldReduceMotion else { return }

@@ -5,6 +5,13 @@ nonisolated struct ShipUpgradePath: Hashable, Sendable {
     let targetShipName: String
 }
 
+extension BuybackPledge {
+    nonisolated var buybackUpgradePath: ShipUpgradePath? {
+        guard upgradeContext?.isValid == true || isUpgrade else { return nil }
+        return UpgradeTitleParser.parse(title) ?? displayedNotes.flatMap(UpgradeTitleParser.parse)
+    }
+}
+
 nonisolated enum UpgradeTitleParser {
     static func parse(_ rawTitle: String) -> ShipUpgradePath? {
         let cleaned = sanitizeTitle(rawTitle)
@@ -440,6 +447,15 @@ nonisolated struct RSIShipCatalog: Sendable {
         return mirroredImageURLsBySource[originalURL.absoluteString]
     }
 
+    func buybackUpgradeEstimateUSD(for path: ShipUpgradePath) -> Decimal? {
+        let targetName = path.targetShipName.replacingOccurrences(
+            of: #"(?i)\s+Standard Edition$"#, with: "", options: .regularExpression
+        )
+        guard let source = matchShip(named: path.sourceShipName)?.msrpUSD, source > 0,
+              let target = matchShip(named: targetName)?.msrpUSD, target > source else { return nil }
+        return target - source
+    }
+
     func manufacturer(named name: String?, slug: String?) -> Manufacturer? {
         if let slug = slug?.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase,
            let manufacturer = manufacturersBySlug[slug] {
@@ -472,7 +488,7 @@ nonisolated struct HostedShipCatalogClient: Sendable {
 
         for url in urls {
             do {
-                let (data, response) = try await urlSession.data(for: Self.makeRequest(for: url))
+                let (data, response) = try await BoundedHTTP.data(for: Self.makeRequest(for: url), session: urlSession, content: .json)
 
                 if let httpResponse = response as? HTTPURLResponse,
                    !(200 ..< 300).contains(httpResponse.statusCode) {
@@ -489,6 +505,7 @@ nonisolated struct HostedShipCatalogClient: Sendable {
     }
 
     static func decodeCatalog(from data: Data) throws -> RSIShipCatalog {
+        try BoundedJSON.validate(data)
         let payload = try JSONDecoder().decode(RemoteHostedShipCatalogPayload.self, from: data)
         return RSIShipCatalog(
             ships: payload.ships.compactMap { ship -> RSIShipCatalog.Ship? in
@@ -1000,7 +1017,7 @@ nonisolated struct HostedShipDetailCatalogClient: Sendable {
 
         for url in urls {
             do {
-                let (data, response) = try await urlSession.data(for: Self.makeRequest(for: url))
+                let (data, response) = try await BoundedHTTP.data(for: Self.makeRequest(for: url), session: urlSession, content: .json)
 
                 if let httpResponse = response as? HTTPURLResponse,
                    !(200 ..< 300).contains(httpResponse.statusCode) {
@@ -1017,6 +1034,7 @@ nonisolated struct HostedShipDetailCatalogClient: Sendable {
     }
 
     static func decodeCatalog(from data: Data) throws -> RSIShipDetailCatalog {
+        try BoundedJSON.validate(data)
         let payload = try JSONDecoder().decode(RemoteHostedShipDetailCatalogPayload.self, from: data)
         return RSIShipDetailCatalog(
             ships: payload.ships.map { ship in
@@ -1118,7 +1136,7 @@ nonisolated struct HostedLimitedShipSaleClient: Sendable {
 
         for url in urls {
             do {
-                let (data, response) = try await urlSession.data(for: Self.makeRequest(for: url))
+                let (data, response) = try await BoundedHTTP.data(for: Self.makeRequest(for: url), session: urlSession, content: .json)
 
                 if let httpResponse = response as? HTTPURLResponse,
                    !(200 ..< 300).contains(httpResponse.statusCode) {

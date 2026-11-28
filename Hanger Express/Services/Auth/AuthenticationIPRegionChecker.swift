@@ -42,7 +42,7 @@ struct RemoteAuthenticationIPRegionChecker: AuthenticationIPRegionChecking {
         request.timeoutInterval = 1.5
 
         do {
-            let (data, response) = try await urlSession.data(for: request)
+            let (data, response) = try await BoundedHTTP.data(for: request, session: urlSession, content: .json)
 
             guard let httpResponse = response as? HTTPURLResponse,
                   (200 ..< 300).contains(httpResponse.statusCode) else {

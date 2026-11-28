@@ -18,6 +18,7 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
         var allowsStale: Bool
     }
     private let directory: URL
+    private var diskBudget: CacheDiskBudget
     private let freshness: TimeInterval
     private let maximumStaleAge: TimeInterval
     private var context: String?
@@ -31,6 +32,7 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
 
     init(directory: URL, freshness: TimeInterval = 600, maximumStaleAge: TimeInterval = 7 * 86_400) {
         self.directory = directory; self.freshness = freshness; self.maximumStaleAge = maximumStaleAge
+        diskBudget = CacheDiskBudget(directory: directory, maximumBytes: ResourceLimits.feedDiskBytes)
     }
 
     func load(urls: [URL], session: URLSession, forceRefresh: Bool = false, persistent: Bool = true,
@@ -41,9 +43,10 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
             generation &+= 1; flight?.task.cancel(); flight = nil
             context = requestedContext; document = nil; cached = nil
             failedAt = nil; needsRefresh = false; isUsingStaleFallback = false
-            if persistent, let data = try? Data(contentsOf: file(key)),
-               let restored = try? JSONDecoder().decode(Document.self, from: data),
-               let value = try? decode(restored.data) {
+            if persistent { try? diskBudget.enforce() }
+            if persistent, let data = try? BoundedFile.read(file(key), maximumBytes: ResourceLimits.feedCacheBytes),
+               let restored = try? Self.decodeDocument(data),
+               let value = try? Self.decodeBounded(restored.data, using: decode) {
                 document = restored; cached = value
             }
         }
@@ -74,7 +77,7 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
                 // clear cannot be followed by an obsolete completion's write.
                 if persistent, accepted.mayStore {
                     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                    if let data = try? JSONEncoder().encode(accepted) { try? data.write(to: file(key), options: .atomic) }
+                    if let data = try? JSONEncoder().encode(accepted) { try? diskBudget.write(data, to: file(key)) }
                 } else if persistent { try? FileManager.default.removeItem(at: file(key)) }
                 if !accepted.mayStore { cached = nil; document = nil }
             }
@@ -98,6 +101,7 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
         document = nil; cached = nil; context = nil; failedAt = nil; needsRefresh = false
         isUsingStaleFallback = false
         try? FileManager.default.removeItem(at: directory)
+        diskBudget.invalidateIndex()
     }
     private func file(_ key: String) -> URL { directory.appendingPathComponent(key + ".json") }
     private nonisolated static func hash(_ value: String) -> String {
@@ -113,11 +117,11 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
                 let matching = previous?.source == hash(url.absoluteString) ? previous : nil
                 if let etag = matching?.etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
                 else if let modified = matching?.lastModified { request.setValue(modified, forHTTPHeaderField: "If-Modified-Since") }
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await BoundedHTTP.data(for: request, session: session, content: .json)
                 guard let response = response as? HTTPURLResponse else { throw ValidatedHostedFeedError.invalidResponse }
                 if response.statusCode == 304 {
                     guard var matching, matching.etag != nil || matching.lastModified != nil else { throw ValidatedHostedFeedError.invalidResponse }
-                    let value = try decode(matching.data)
+                    let value = try decodeBounded(matching.data, using: decode)
                     matching.validatedAt = now
                     matching.etag = response.value(forHTTPHeaderField: "ETag") ?? matching.etag
                     matching.lastModified = response.value(forHTTPHeaderField: "Last-Modified") ?? matching.lastModified
@@ -128,7 +132,7 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
                     return (value, matching)
                 }
                 guard (200..<300).contains(response.statusCode) else { throw HostedShipCatalogError.httpStatus(response.statusCode) }
-                let value = try decode(data)
+                let value = try decodeBounded(data, using: decode)
                 let policy = cachePolicy(response.value(forHTTPHeaderField: "Cache-Control") ?? "")
                 return (value, Document(data: data, validatedAt: now, source: hash(url.absoluteString),
                     etag: response.value(forHTTPHeaderField: "ETag"), lastModified: response.value(forHTTPHeaderField: "Last-Modified"),
@@ -140,6 +144,17 @@ actor ValidatedHostedFeedStore<Value: Sendable> {
         }
         throw lastError
     }
+    private nonisolated static func decodeDocument(_ data: Data) throws -> Document {
+        try BoundedJSON.validate(data, maximumBytes: ResourceLimits.feedCacheBytes,
+                                 maximumStringBytes: ResourceLimits.feedCacheBytes)
+        return try JSONDecoder().decode(Document.self, from: data)
+    }
+
+    private nonisolated static func decodeBounded(_ data: Data, using decode: @Sendable (Data) throws -> Value) throws -> Value {
+        try BoundedJSON.validate(data)
+        return try decode(data)
+    }
+
     private nonisolated static func cachePolicy(_ control: String) -> (age: TimeInterval, store: Bool, stale: Bool) {
         let directives = control.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let age = directives.first(where: { $0.hasPrefix("max-age=") })
