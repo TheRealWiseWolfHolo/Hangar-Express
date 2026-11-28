@@ -1287,3 +1287,16 @@
 "Model download did not finish. Try again." = "模型下载未完成，请重试。";
 
 "Unlock Animation" = "解锁动画";
+
+/* 1.1.2 release notes */
+"Protect your account with stronger sign-in, checkout, and saved-data security. App previews hide your account details." = "加强登录、结账和本地账户数据的安全保护。应用预览会隐藏账户详情。";
+"Turn on App Lock in Settings to unlock with Face ID, Touch ID, or your device passcode." = "在设置中开启应用锁，使用面容 ID、触控 ID 或设备密码解锁。";
+"Choose a ship and color for the unlock animation, and adjust its speed in Privacy & Security settings." = "在“隐私与安全”设置中选择解锁动画的舰船和颜色，并调整动画速度。";
+"Send feedback from Settings. You can choose whether to include device information, diagnostic logs, and screenshots, and review them before sending." = "在设置中发送反馈。你可以选择是否附上设备信息、诊断日志和截图，并在发送前预览。";
+"Open Buy Back items to see their contents and available prices before checkout. Upgrade details show the source and target ships, with estimates clearly labeled." = "打开回购物品即可在结账前查看包含内容和可用价格。升级详情会显示原始舰船和目标舰船，并清楚标注估算价格。";
+"Improved checkout support for Alipay and WeChat Pay, including opening supported payment apps. You can also open the RSI cart in your browser." = "改进对支付宝和微信支付结账的支持，包括打开受支持的支付应用。你也可以在浏览器中打开 RSI 购物车。";
+"Fixed WBCCU refresh and improved checkout cart preparation. Check your cart and prices before paying." = "修复 WBCCU 优惠刷新问题，并改进结账时的购物车准备流程。付款前请核对购物车和价格。";
+"The CCU calculator now excludes all copies of the same upgrade together and shows available Chinese ship names." = "CCU 计算器现在会一起排除相同升级的所有副本，并显示已有的舰船中文名称。";
+"Manage the English-to-Chinese offline translation model in Settings and check its availability." = "在设置中管理英译中离线翻译模型，并检查模型是否可用。";
+"Your account profile uses your RSI dashboard name and organization. Hangar Log refreshes when you open it." = "账户资料使用 RSI 账户主页中的名称和组织。打开机库日志时会刷新日志。";
+"Fixed misleading refresh errors and made screens simpler and easier to read." = "修复误导性的刷新错误提示，并精简界面内容，让信息更易阅读。";

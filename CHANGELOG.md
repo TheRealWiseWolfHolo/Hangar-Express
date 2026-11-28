@@ -4,79 +4,31 @@
 
 ### English
 
-- Open a Buy Back item to load its current RSI price and contents. Start checkout from the detail page.
-- Show the source and target ships for CCU buybacks and look up the current price for the selected upgrade before checkout.
-- Center the Buy Back loading indicator. Keep valid CCU quotes when contents fail to load, and label catalog estimates separately from RSI prices.
-
-- Show the public display name and organization from the RSI Account Dashboard. Refreshing the profile repairs saved account names that used the login email.
-
-- Initialize WBCCU upgrade authentication before resetting the RSI cart. Verify the current cart separately, require confirmed clearing when needed, and stop before adding upgrades if the reset is uncertain.
-
-- Fix a checkout crash caused by an empty WebKit source origin before the first page opens. Keep wallet and checkout-message origin checks in place.
-
-- Confirm offline translation readiness with a fresh, download-disabled engine check. Recheck after returning to the app and release completed download sessions.
-
-- Manage the English-to-Chinese local translation model in Settings. Check availability, request Apple’s download, and retry without switching translation modes.
-
-- Refresh Hangar Log when its page opens. General refreshes and post-action inventory updates keep saved logs without requesting them.
-- Choose from eight unlock colors: white, cyan, blue, purple, pink, red, orange and green.
-- Open Alipay and WeChat from checkout popups and supported wallet links. Keep the original cart open during payment.
-- Restore WBCCU pull-to-refresh for empty, short and failed results.
-- Keep WBCCU refreshes independent of gesture-task cancellation. Cancelled requests retain existing deals without a failure alert; real network errors still appear.
-- Simplify screen text and repeated hints across sign-in, tools, inventory, and Settings. Keep privacy choices, checkout warnings, and destructive-action confirmations clear.
-- In the CCU calculator, exclude or restore all copies of the same ship-to-ship upgrade together. Ship names, search, and shared images follow the selected language.
-- Hide inactive app windows and add optional App Lock in Settings. Verification starts automatically on return or restart, with Face ID, Touch ID, or device passcode.
-- Choose Arrow, Gladius, F7C Hornet Mk II, Sabre, Vanguard Warden or Esperia Blade for the screen-wide unlock animation. Set the edge, glow and trail color in Settings → Privacy & Security → Unlock Color; white is the default. Dark hulls and clear cutouts remain. Reduce Motion uses a short fade.
-- Adjust the unlock animation from 0.3× to 2× under Settings → Privacy & Security, beside App Lock.
-- Prepare unlock graphics while locked to reduce work after verification. Use smoother acceleration and deceleration, and remove Arrow's cockpit oval.
-- Play queued text translation animations after the ship unlock animation finishes.
-- Protect saved account snapshots while the device is locked and exclude them from device backups. Migrate old caches without discarding saved data.
-- Limit download sizes, image decoding, SVG rendering, and cache storage to reduce excessive resource use.
-- Send email feedback from Settings. Logs and device details start off; selected screenshots and logs can be previewed before sending.
-- Refresh warnings and sign-in prompts now reflect only the data being refreshed. Old errors in other sections no longer cause a false warning.
-- Keep the support address in private build configuration. Public source and tests contain no real support address.
-- Open supported Alipay and WeChat Pay HTTPS pages inside checkout. Payment-app links still open the installed app.
-- Check the trusted RSI page, current document, and checkout session before using native credentials or accepting checkout messages.
-- Isolate browser cookies and keep authenticated redirects on the original trusted HTTPS origin.
-- Redact and limit support reports. Copied diagnostics are local-only and expire after ten minutes.
+- Protect your account with stronger sign-in, checkout, and saved-data security. App previews hide your account details.
+- Turn on App Lock in Settings to unlock with Face ID, Touch ID, or your device passcode.
+- Choose a ship and color for the unlock animation, and adjust its speed in Privacy & Security settings.
+- Send feedback from Settings. You can choose whether to include device information, diagnostic logs, and screenshots, and review them before sending.
+- Open Buy Back items to see their contents and available prices before checkout. Upgrade details show the source and target ships, with estimates clearly labeled.
+- Improved checkout support for Alipay and WeChat Pay, including opening supported payment apps. You can also open the RSI cart in your browser.
+- Fixed WBCCU refresh and improved checkout cart preparation. Check your cart and prices before paying.
+- The CCU calculator now excludes all copies of the same upgrade together and shows available Chinese ship names.
+- Manage the English-to-Chinese offline translation model in Settings and check its availability.
+- Your account profile uses your RSI dashboard name and organization. Hangar Log refreshes when you open it.
+- Fixed misleading refresh errors and made screens simpler and easier to read.
 
 ### 简体中文
 
-- 点开回购物品即可查看 RSI 当前价格与包含的物品，并在详情页开始结账。
-- CCU 回购详情显示原始舰船和目标舰船，并在结账前查询所选升级的当前价格。
-- 居中显示回购加载提示。即使物品详情加载失败，也保留有效报价，并单独标注目录估算价。
-
-- 显示 RSI 账户主页上的公开显示名称和组织，并在刷新账户时修复误用登录邮箱的名称。
-
-- WBCCU 结账先初始化升级认证，再检查并清空 RSI 购物车；单独确认购物车为空，无法确认时停止添加升级，避免旧商品重复累积。
-
-- 修复结账页面首次打开前因 WebKit 来源为空而闪退的问题，保留支付 App 和结账消息的来源校验。
-
-- 使用禁止下载的翻译会话重新验证离线翻译能力；返回 App 时重新检查，并释放已完成的下载会话。
-
-- 在设置中管理英译中本地翻译模型：检查状态、通过 Apple 下载或重试，无需切换翻译模式。
-
-- 打开机库日志页面时刷新日志；常规刷新及操作后的库存更新保留已有日志，不再额外请求日志。
-- 解锁动画可选择白、青、蓝、紫、粉、红、橙、绿八种颜色。
-- 结账弹窗和受支持的支付链接可打开支付宝或微信。支付期间保留原购物车页面。
-- 修复 WBCCU 页面结果较少、为空或加载失败时的下拉刷新。
-- WBCCU 刷新不再受手势任务取消影响；请求取消时保留已有优惠且不再误报失败，真实网络错误仍会显示。
-- 精简登录、工具、库存和设置中的重复说明，并保留清晰的隐私选项、结账警告及不可撤销操作确认。
-- CCU 计算器会同时排除或恢复起点和终点相同的所有升级副本；舰船名称、搜索及分享图片遵循所选语言。
-- 隐藏非活跃的应用窗口，并在设置中提供可选应用锁。返回或重启应用时自动验证，支持面容 ID、触控 ID 或设备密码。
-- 解锁动画可选择箭矢、短剑、F7C 大黄蜂 Mk II、军刀、先锋守望者或埃斯佩里亚刀锋。在“设置 → 隐私与安全 → 解锁动画颜色”中调整边缘、光晕和尾迹颜色，默认为白色；舰体保持深色，镂空处保持通透。开启“减弱动态效果”时使用短暂淡入淡出。
-- 在“设置 → 隐私与安全”的应用锁选项旁，将解锁动画速度调整为 0.3× 至 2×。
-- 锁定时预先准备解锁动画，减少验证完成后的准备工作；使加速和减速更平滑，并移除箭矢剪影的座舱椭圆标记。
-- 舰船解锁动画结束后，再播放等待中的文字翻译动画。
-- 在设备锁定时保护账户快照，并将其排除在设备备份之外；迁移旧缓存时保留已保存的数据。
-- 限制下载大小、图片解码、SVG 渲染和缓存占用，减少过度的资源使用。
-- 在设置中发送邮件反馈。日志和设备信息默认不附上；发送前可预览所选截图及日志。
-- 刷新警告和重新登录提示仅针对本次刷新的数据；其他页面的历史错误不会再引发误报。
-- 通过私有构建配置设置支持邮箱；公开源码和测试不包含真实邮箱地址。
-- 在应用内结账时打开受支持的支付宝和微信支付 HTTPS 页面；支付应用链接仍会打开对应应用。
-- 使用本机保存的凭据或接受结账消息前，检查 RSI 来源、当前页面及结账会话。
-- 隔离浏览器 Cookie；已认证请求仅允许重定向至原受信任 HTTPS 来源。
-- 过滤并限制支持报告的内容。复制的诊断仅保留在本机剪贴板，十分钟后过期。
+- 加强登录、结账和本地账户数据的安全保护。应用预览会隐藏账户详情。
+- 在设置中开启应用锁，使用面容 ID、触控 ID 或设备密码解锁。
+- 在“隐私与安全”设置中选择解锁动画的舰船和颜色，并调整动画速度。
+- 在设置中发送反馈。你可以选择是否附上设备信息、诊断日志和截图，并在发送前预览。
+- 打开回购物品即可在结账前查看包含内容和可用价格。升级详情会显示原始舰船和目标舰船，并清楚标注估算价格。
+- 改进对支付宝和微信支付结账的支持，包括打开受支持的支付应用。你也可以在浏览器中打开 RSI 购物车。
+- 修复 WBCCU 优惠刷新问题，并改进结账时的购物车准备流程。付款前请核对购物车和价格。
+- CCU 计算器现在会一起排除相同升级的所有副本，并显示已有的舰船中文名称。
+- 在设置中管理英译中离线翻译模型，并检查模型是否可用。
+- 账户资料使用 RSI 账户主页中的名称和组织。打开机库日志时会刷新日志。
+- 修复误导性的刷新错误提示，并精简界面内容，让信息更易阅读。
 
 ## v1.1.1
 

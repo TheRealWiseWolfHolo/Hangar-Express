@@ -853,13 +853,17 @@ final class AppModel {
     private static let itemTranslationPendingPreloadLanguageDefaultsKey = "hangar.itemTranslation.pendingPreloadLanguage"
     private static let versionUpdateNoteKeysByShortVersion: [String: [String]] = [
         "1.1.2": [
-            "Sign-in and checkout now check trusted RSI pages before using your saved credentials.",
-            "Saved account cookies stay isolated when you shop, switch accounts, or finish a browser session.",
-            "Support logs hide more private details, and copied diagnostics stay on this device with a time limit.",
-            "Email feedback to the developer, with optional diagnostic logs and screenshots you can review before sending.",
-            "App previews hide account details. Turn on App Lock in Settings to require Face ID, Touch ID, or your device passcode.",
-            "Saved account snapshots have stronger device protection and stay out of device backups.",
-            "Downloads and pictures have safety limits to reduce excessive memory and storage use."
+            "Protect your account with stronger sign-in, checkout, and saved-data security. App previews hide your account details.",
+            "Turn on App Lock in Settings to unlock with Face ID, Touch ID, or your device passcode.",
+            "Choose a ship and color for the unlock animation, and adjust its speed in Privacy & Security settings.",
+            "Send feedback from Settings. You can choose whether to include device information, diagnostic logs, and screenshots, and review them before sending.",
+            "Open Buy Back items to see their contents and available prices before checkout. Upgrade details show the source and target ships, with estimates clearly labeled.",
+            "Improved checkout support for Alipay and WeChat Pay, including opening supported payment apps. You can also open the RSI cart in your browser.",
+            "Fixed WBCCU refresh and improved checkout cart preparation. Check your cart and prices before paying.",
+            "The CCU calculator now excludes all copies of the same upgrade together and shows available Chinese ship names.",
+            "Manage the English-to-Chinese offline translation model in Settings and check its availability.",
+            "Your account profile uses your RSI dashboard name and organization. Hangar Log refreshes when you open it.",
+            "Fixed misleading refresh errors and made screens simpler and easier to read."
         ],
         "1.1.1": [
             "Upgrade target selection and confirmation now have Chinese text and show available Hangar item translations.",
