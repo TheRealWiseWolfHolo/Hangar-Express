@@ -88,8 +88,9 @@ struct SnapshotPersistenceTests {
         try encoder.encode(snapshot(1)).write(to: url)
         let restored = try await store.load(for: session)
         #expect(restored == snapshot(1))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
         try await store.save(snapshot(2), for: session)
-        let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file(in: directory))) as? [String: Any])
         #expect(object["schemaVersion"] as? Int == 1)
         let updated = try await store.load(for: session)
         #expect(updated == snapshot(2))
@@ -101,6 +102,7 @@ struct SnapshotPersistenceTests {
         let store = FileSnapshotStore(directoryURL: directory)
         let missing = try await store.load(for: session)
         #expect(missing == nil)
+        try await store.save(snapshot(0), for: session)
         let url = file(in: directory)
         for data in [Data("broken".utf8), Data("{\"schemaVersion\":999}".utf8)] {
             try data.write(to: url)
@@ -122,11 +124,12 @@ struct SnapshotPersistenceTests {
             .filter { $0.lastPathComponent.contains("unreadable-") }
         #expect(backups.count == 1)
         #expect(try Data(contentsOf: #require(backups.first)) == damaged)
+        let current = file(in: directory)
         let future = Data("{\"schemaVersion\":999}".utf8)
-        try future.write(to: url)
+        try future.write(to: current)
         do { try await store.save(snapshot(2), for: session); Issue.record("Future schema overwritten") }
         catch { #expect(error is SnapshotStorageError) }
-        #expect(try Data(contentsOf: url) == future)
+        #expect(try Data(contentsOf: current) == future)
         try await store.delete(for: session)
         #expect(try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).isEmpty)
     }
@@ -142,6 +145,10 @@ struct SnapshotPersistenceTests {
         #expect(try Data(contentsOf: directory) == Data("not a directory".utf8))
     }
     private func file(in directory: URL) -> URL {
+        if let current = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))?
+            .first(where: { $0.lastPathComponent.hasPrefix("snapshot-") && !$0.lastPathComponent.contains("unreadable-") }) {
+            return current
+        }
         let name = Data(session.accountKey.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "=", with: "")
         return directory.appendingPathComponent(name + ".json")

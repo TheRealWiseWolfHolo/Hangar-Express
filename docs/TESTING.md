@@ -4,7 +4,8 @@
 
 Use the shared **Hanger Express Unit Tests** scheme. It hosts tests without
 starting normal login, StoreKit, or background refresh. The reproducible setup
-uses Xcode 27.0 (27A266a) and an iPhone 17 / iOS 27.0 simulator.
+uses Xcode 27.2 (27B52) and an iPhone 17 / iOS 27.0 simulator.
+Complete Xcode First Launch setup after updating the toolchain.
 
 From the repository root, choose a fresh result-bundle path:
 
@@ -44,7 +45,9 @@ Background fakes share mutable data through locks or actors.
 | Area | Checks |
 | --- | --- |
 | Account operations | Ownership, cancellation, late results, recovery, reconciliation |
-| Storage | Keychain failures, save order, coalescing, deletion, migration, damaged files |
+| Storage | Keychain failures, save order, coalescing, deletion, protected-data retries, hashed-file migration, damaged/future files |
+| App privacy | Automatic verification on launch/return, retry after cancellation, no prompt loops, background/device locking, stale unlocks, per-window state |
+| Resources | Streamed response limits, hostile JSON/SVG, image pixels, bounded caches, invalid disk entries |
 | Inventory | Freshness, partial refresh, groups, search, translations, image dependencies |
 | Hosted feeds | Shared requests, validators, offline data, invalid responses |
 | Browser security | Origins, cookies, redirects, typed messages, stale callbacks, real offline WebKit |
@@ -92,7 +95,7 @@ HANGAR_BENCHMARK_UI_TEST=testEmailFeedbackPrivacyAndPreview \
 The runner supplies five `.invalid` service URLs and the synthetic support address
 `support@example.invalid`. Normal Release builds omit the benchmark entry point.
 The feedback flow checks privacy defaults, previews, removal, cancellation,
-reopening, and both entry points. It never sends email. Image conversion and
+reopening, and the Settings entry. It never sends email. Image conversion and
 metadata checks run separately from real photo-library selection.
 
 Check screenshots, runtime warnings, skips, and actual case counts separately.
@@ -117,3 +120,96 @@ addresses fail Release validation; Debug feedback stays disabled until configure
 Never upload private build settings, real support addresses, or local test artifacts.
 
 Performance workloads are excluded from normal unit CI. See [performance](PERFORMANCE.md).
+
+## Device privacy checks
+
+Simulator tests cover the app-lock state machine, offline unlock UI, and retained
+Settings/feedback sheets. The offline UI authenticator is compiled only with
+`HANGAR_BENCHMARKS` and requires its explicit privacy fixture flag; shipping builds
+use LocalAuthentication.
+
+Hangar Log checks cover refresh on each page opening with saved entries, search
+preservation during refresh, and retaining log data/freshness through a general
+refresh. Action reconciliation verifies affected inventory without requesting logs.
+
+The Arrow reveal UI check holds a test-only frame for screenshot review, confirms
+the screen cannot be tapped through it, and interrupts it with background/return.
+The normal privacy flow also exercises the real transition duration and completion.
+
+Fighter checks cover Gladius, F7C Hornet Mk II, Sabre, Vanguard Warden and Esperia Blade at a held
+frame, background interruption and return. Ship selection is checked through the
+real Settings → Privacy & Security controls, directly below App Lock. Ship, color
+and speed checks cover navigation and saved values in that location. Geometry tests verify full-width bounds and clear reveal
+masks inside every internal cutout. Locked-launch/ship overrides require the explicit
+offline privacy fixture and are absent from shipping builds.
+
+Color checks cover opaque RGB storage, invalid input, persistence without changing
+authorization, and replacing preloaded graphics after a color change. The eight
+Settings presets are checked through selection, checkmarks and reopening Settings,
+all six ship previews, and the colored Blade reveal. Translation sequencing remains
+covered by the held-reveal regression.
+
+WBCCU gesture checks use the real scroll view with empty, single-offer and failed
+initial loads, then repeat the pull-to-refresh gesture to verify new results.
+Cancellation checks cover both Swift cancellation and URL loading cancellation,
+retained deals, a working next refresh, and no false failure alert. Controller tests
+also cancel the gesture caller, coalesce overlapping refreshes, reject a late result
+after leaving the screen, and preserve real network failures.
+Payment handoff tests use offline WebKit and test URL openers. They cover embedded
+frames, payment popups, and HTTPS links that can open a wallet app. The tests
+verify that opening or closing a popup preserves the cart. Installed wallet
+handoff and return still require a physical device.
+
+Before release, use a signed device to check biometric and passcode success,
+cancellation and unavailable authentication. Check automatic prompts on launch and
+return, Face ID failure followed by system passcode verification, and a single
+retry option after cancellation. Also check device locking during saves/unlocks;
+task-switcher snapshots above a sheet, checkout and Mail; and VoiceOver access while
+locked. Check file protection after migration and atomic replacement. Simulator
+filesystems can omit Data Protection attributes and cannot prove locked-device
+inaccessibility. Test pending account actions without repeating a submitted action.
+
+## Local translation models
+
+In Chinese with Local translation selected, Settings → Item Translation →
+Translation Model shows the English-to-Chinese model status and requests Apple's
+system download approval. The existing download prompt opens the same screen.
+Readiness is rechecked after preparation and when returning to the app; requesting
+a download alone does not mark the model installed. Shared model removal belongs
+to iOS Settings → Apps → Translate → Downloaded Languages (requires Apple's
+Translate app).
+
+`TranslationModelDownloadsTests` covers availability changes, interrupted and failed
+downloads, retries, and results arriving after leaving the page. Offline UI fixtures
+cover the Chinese Settings entry, ready, unavailable, and download-error screens.
+These fixtures do not download Apple models. Verify actual system consent,
+download completion, removal, and offline translation on a supported iPhone.
+
+Readiness checks also run an installed-only session against fixed synthetic text.
+They do not read saved item translations, request a download, or use account text.
+An installed availability flag alone cannot produce Ready Offline. Missing assets
+show Not Downloaded; an unverified/busy engine shows Unable to Check. Leaving the
+app clears the previous readiness result, and old checks cannot overwrite a newer
+result after return. Completed download sessions are released.
+
+Offline removal fixtures cover Check Status and returning from another app. They
+verify app state handling, not iOS asset deletion. A real-device deletion/return test
+is still required; if Apple's installed-only engine genuinely continues translating,
+Ready Offline reflects engine usability rather than the Translate app's list.
+
+Checkout origin regressions include an actual first WebKit navigation before any
+page has loaded and a message from an opaque document. They use synthetic HTML
+and no RSI requests. Boundary tests reject invalid schemes/hosts/ports and retain
+trusted wallet sources, lookalike rejection, and non-default-port restrictions.
+
+`WBCCUCheckoutScriptTests` runs the shipping checkout script in real offline
+WebKit, intercepting every fetch. It covers an existing authenticated cart,
+repeated attempts with fresh upgrade-auth contexts, retry after partial insertion,
+already-empty carts, rejected/null clearing, missing/invalid counts, read-after-
+clear failure, and authentication/permission errors. No live RSI cart is changed.
+
+Profile tests cover the RSI Account Dashboard card and its structured data
+fallback, including the difference between no organization and missing data.
+Account refresh repairs an email display name even when the saved handle already
+matches, preserving the session ID, account key and credentials. The offline
+Account UI fixture shows the dashboard display name and organization.

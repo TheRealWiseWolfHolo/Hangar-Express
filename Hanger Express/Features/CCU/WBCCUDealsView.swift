@@ -6,109 +6,141 @@ struct WBCCUDealsView: View {
     let reloadToken: UUID?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var loadState: WBCCUDealsLoadState = .loading
-    @State private var isRefreshing = false
-    @State private var refreshErrorMessage: String?
+    @State private var refreshController: WBCCUDealsRefreshController
     @State private var cartItems: [String: WBCCUCheckoutItem] = [:]
     @State private var sourcePickerDeal: WBCCUDeal?
     @State private var checkoutContext: RSICheckoutContext?
     @State private var checkoutErrorMessage: String?
     @State private var isPreparingCheckout = false
 
+    init(appModel: AppModel, reloadToken: UUID?,
+         catalogLoader: @escaping @Sendable (Bool) async throws -> RSIShipCatalog = { forceRefresh in
+             try await HostedShipCatalogStore.shared.catalog(using: HostedShipCatalogClient(), forceRefresh: forceRefresh)
+         }) {
+        self.appModel = appModel
+        self.reloadToken = reloadToken
+        _refreshController = State(initialValue: WBCCUDealsRefreshController(loader: catalogLoader))
+    }
+
     var body: some View {
         NavigationStack {
-            Group {
-                switch loadState {
-                case .loading:
-                    ProgressView("Loading WBCCU deals...")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case let .failed(message):
-                    ContentUnavailableView {
-                        Label("Unable to Load Deals", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text(message)
-                    } actions: {
-                        Button("Try Again") {
-                            Task { await loadDeals(forceRefresh: true) }
-                        }
+            GeometryReader { geometry in
+                ScrollView {
+                    stateContent
+                        .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
+                }
+                .scrollBounceBehavior(.always, axes: .vertical)
+                .refreshable { await loadDeals(forceRefresh: true) }
+                .accessibilityIdentifier("wbccu.deals.scroll")
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !cartItems.isEmpty {
+                        WBCCUCheckoutBar(
+                            cartItems: Array(cartItems.values),
+                            isPreparingCheckout: isPreparingCheckout,
+                            onClearCart: {
+                                withAnimation(.easeInOut(duration: 0.2)) { cartItems.removeAll() }
+                            },
+                            onCheckout: { Task { await prepareCheckout() } }
+                        )
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                case let .loaded(deals, generatedAt):
-                    dealsContent(deals: deals, generatedAt: generatedAt)
                 }
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("WBCCU Deals")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await loadDeals(forceRefresh: true) }
-                    } label: {
-                        if isRefreshing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .disabled(isRefreshing || isPreparingCheckout)
-                    .accessibilityLabel(AppLocalizer.string("Refresh WBCCU deals"))
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                }
+                toolbarContent
             }
-            .task {
-                await loadDeals(forceRefresh: true)
+            .task { await loadDeals(forceRefresh: true) }
+            .onAppear { refreshController.activate() }
+            .onDisappear { refreshController.deactivate() }
+            .onChange(of: refreshController.catalogGeneration) { _, _ in
+                guard case let .loaded(deals, _) = refreshController.loadState else { return }
+                let availableDealIDs = Set(deals.map(\.id))
+                cartItems = cartItems.filter { availableDealIDs.contains($0.key) }
             }
             .alert("Unable to Refresh Deals", isPresented: refreshErrorBinding) {
                 Button("OK", role: .cancel) {}
-            } message: {
-                Text(refreshErrorMessage ?? "")
-            }
+            } message: { Text(refreshController.refreshErrorMessage ?? "") }
             .alert("WBCCU Checkout Failed", isPresented: checkoutErrorBinding) {
                 Button("OK", role: .cancel) {}
-            } message: {
-                Text(checkoutErrorMessage ?? "")
-            }
+            } message: { Text(checkoutErrorMessage ?? "") }
             .sheet(item: $sourcePickerDeal) { deal in
-                WBCCUSourceShipPicker(
-                    deal: deal,
-                    selectedSourceShipID: cartItems[deal.id]?.sourceShipID
-                ) { sourceShip in
+                WBCCUSourceShipPicker(deal: deal, selectedSourceShipID: cartItems[deal.id]?.sourceShipID) { sourceShip in
                     addToCart(deal: deal, sourceShip: sourceShip)
                     sourcePickerDeal = nil
                 }
             }
             .sheet(item: $checkoutContext) { context in
-                RSICheckoutBrowserView(
-                    context: context,
+                RSICheckoutBrowserView(context: context,
                     onCancel: { cookies in
                         checkoutContext = nil
                         persistCheckoutCookies(cookies, clearCart: false, context: context)
-                    },
-                    onFinished: { cookies in
+                    }, onFinished: { cookies in
                         checkoutContext = nil
                         persistCheckoutCookies(cookies, clearCart: true, context: context)
-                    },
-                    onSucceeded: { cookies, _ in
+                    }, onSucceeded: { cookies, _ in
                         checkoutContext = nil
                         persistCheckoutCookies(cookies, clearCart: true, context: context)
-                    }
-                )
+                    })
+            }
+        }
+    }
+
+    @ViewBuilder private var stateContent: some View {
+        switch refreshController.loadState {
+        case .idle:
+            Button { Task { await loadDeals(forceRefresh: true) } } label: {
+                Label("Refresh WBCCU deals", systemImage: "arrow.clockwise")
+            }
+        case .loading:
+            ProgressView("Loading WBCCU deals...")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case let .failed(message):
+            ContentUnavailableView {
+                Label("Unable to Load Deals", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Try Again") {
+                    Task { await loadDeals(forceRefresh: true) }
+                }
+            }
+        case let .loaded(deals, generatedAt):
+            dealsContent(deals: deals, generatedAt: generatedAt)
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                Task { await loadDeals(forceRefresh: true) }
+            } label: {
+                if refreshController.isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .disabled(refreshController.isRefreshing || isPreparingCheckout)
+            .accessibilityLabel(AppLocalizer.string("Refresh WBCCU deals"))
+        }
+
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Done") {
+                dismiss()
             }
         }
     }
 
     private var refreshErrorBinding: Binding<Bool> {
         Binding {
-            refreshErrorMessage != nil
+            refreshController.refreshErrorMessage != nil
         } set: { isPresented in
             if !isPresented {
-                refreshErrorMessage = nil
+                refreshController.dismissError()
             }
         }
     }
@@ -125,51 +157,29 @@ struct WBCCUDealsView: View {
 
     @ViewBuilder
     private func dealsContent(deals: [WBCCUDeal], generatedAt: Date?) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 16) {
-                if deals.isEmpty {
-                    ContentUnavailableView(
-                        "No WBCCU Deals",
-                        systemImage: "tag.slash",
-                        description: Text("No Warbond CCU offers are available right now.")
-                    )
-                    .padding(.vertical, 44)
-                } else {
-                    ForEach(deals) { deal in
-                        WBCCUDealCard(
-                            deal: deal,
-                            reloadToken: reloadToken,
-                            cartItem: cartItems[deal.id],
-                            onChooseSource: { sourcePickerDeal = deal },
-                            onRemoveFromCart: { cartItems[deal.id] = nil }
-                        )
-                    }
-                }
-
-                WBCCUDealsTimestampFooter(generatedAt: generatedAt)
-            }
-            .padding(16)
-        }
-        .refreshable {
-            await loadDeals(forceRefresh: true)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !cartItems.isEmpty {
-                WBCCUCheckoutBar(
-                    cartItems: Array(cartItems.values),
-                    isPreparingCheckout: isPreparingCheckout,
-                    onClearCart: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            cartItems.removeAll()
-                        }
-                    },
-                    onCheckout: {
-                        Task { await prepareCheckout() }
-                    }
+        LazyVStack(spacing: 16) {
+            if deals.isEmpty {
+                ContentUnavailableView(
+                    "No WBCCU Deals",
+                    systemImage: "tag.slash",
+                    description: Text("No Warbond CCU offers are available right now.")
                 )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .padding(.vertical, 44)
+            } else {
+                ForEach(deals) { deal in
+                    WBCCUDealCard(
+                        deal: deal,
+                        reloadToken: reloadToken,
+                        cartItem: cartItems[deal.id],
+                        onChooseSource: { sourcePickerDeal = deal },
+                        onRemoveFromCart: { cartItems[deal.id] = nil }
+                    )
+                }
             }
+
+            WBCCUDealsTimestampFooter(generatedAt: generatedAt)
         }
+        .padding(16)
     }
 
     private func addToCart(deal: WBCCUDeal, sourceShip: RSIShipCatalog.Ship) {
@@ -252,36 +262,9 @@ struct WBCCUDealsView: View {
 
     @MainActor
     private func loadDeals(forceRefresh: Bool) async {
-        guard !isRefreshing else {
-            return
-        }
-
-        isRefreshing = true
-        defer { isRefreshing = false }
-
-        do {
-            let catalog = try await HostedShipCatalogStore.shared.catalog(
-                using: HostedShipCatalogClient(),
-                forceRefresh: forceRefresh
-            )
-            let deals = WBCCUDeal.makeDeals(from: catalog)
-            let availableDealIDs = Set(deals.map(\.id))
-            cartItems = cartItems.filter { availableDealIDs.contains($0.key) }
-            loadState = .loaded(deals: deals, generatedAt: catalog.generatedAt)
-        } catch {
-            if case .loaded = loadState {
-                refreshErrorMessage = error.localizedDescription
-            } else {
-                loadState = .failed(error.localizedDescription)
-            }
-        }
+        guard !isPreparingCheckout else { return }
+        await refreshController.refresh(forceRefresh: forceRefresh)
     }
-}
-
-private enum WBCCUDealsLoadState {
-    case loading
-    case loaded(deals: [WBCCUDeal], generatedAt: Date?)
-    case failed(String)
 }
 
 nonisolated struct WBCCUDeal: Identifiable, Hashable, Sendable {
@@ -578,9 +561,6 @@ private struct WBCCUSourceShipPicker: View {
                 VStack(spacing: 3) {
                     Text(AppLocalizer.format("Upgrade to %@", deal.targetName))
                         .font(.subheadline.weight(.semibold))
-                    Text("Closest-valued ships are listed first.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)

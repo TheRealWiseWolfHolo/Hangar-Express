@@ -60,3 +60,11 @@ mail or upload attachments in the background. See [feedback](FEEDBACK.md).
 Tests cover late workers, account switches, authentication, checkout callbacks,
 recovery barriers, save order, deletion, migration, and storage failures. They wait
 for actual worker completion and never submit live RSI mutations. See [testing](TESTING.md).
+
+WBCCU checkout initializes the upgrade session before inspecting the RSI cart.
+A fresh cart query must return a valid integer count. Empty carts proceed directly;
+nonempty carts require a successful clear mutation and a separate empty-cart query.
+A failed, missing, null or nonempty result stops preparation before inserting any
+selected upgrade. Partial failures remain visible; another authorized checkout
+attempt resets the authenticated cart before rebuilding the selection. The local
+Clear Cart button still clears the tool's selection. Checkout resets the RSI cart.

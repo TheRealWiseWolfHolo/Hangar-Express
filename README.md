@@ -7,12 +7,14 @@ upgrades, and manage supported RSI account actions.
 
 - RSI sign-in, saved accounts, and cached data for offline browsing.
 - Hangar, Fleet, Buy Back, Account, and Hangar Log views with search and filters.
+- Hangar Log refreshes when opened; general refreshes keep its saved entries.
 - Ship details, prices, insurance, package contents, and English/Chinese item names.
 - CCU planning, share pictures, trusted-device management, and Character Repair.
 - Gift, melt, apply-upgrade, and checkout flows with account and authentication checks.
 - Profile game-access indicators that show the matching saved packages when tapped.
 - Event Calendar, plus WBCCU Deals and referral rewards for Early Access users.
 - Email feedback with optional logs, device details, and selected screenshots.
+- Local translation model status and downloads in Settings when using Chinese and Local mode.
 
 ## Recent updates
 
@@ -20,12 +22,15 @@ Version 1.1.2 checks trusted pages before using RSI credentials, isolates browse
 cookies, validates checkout messages, and redacts support diagnostics. Supported
 Alipay and WeChat Pay HTTPS pages can stay inside checkout; payment-app links open
 the installed app. Feedback attachments are optional and can be reviewed before
-sending. See the [changelog](CHANGELOG.md).
+sending. Inactive windows hide account details, and Settings offers optional App
+Lock. Saved snapshots have stronger device protection and are excluded from device
+backups. Downloads, image rendering and caches have resource limits. See the
+[changelog](CHANGELOG.md).
 
 ## Build and configuration
 
 Open `Hanger Express.xcodeproj` in Xcode. The shared `Hanger Express` scheme runs
-the app. Tests use Xcode 27.0 and an iOS 27.0 simulator; see [testing](docs/TESTING.md).
+the app. Tests use Xcode 27.2 and an iOS 27.0 simulator; see [testing](docs/TESTING.md).
 
 Public configuration values are blank. Supply these settings through ignored
 `Config/Local.xcconfig` or a private build configuration:
@@ -37,7 +42,7 @@ Public configuration values are blank. Supply these settings through ignored
 | `REMOTE_TRANSLATION_BASE_URL` | Item dictionary and translation review |
 | `REMOTE_IP_REGION_URL` | Sign-in region check |
 | `REMOTE_REFERRAL_REWARDS_BASE_URL` | Public referral reward catalog |
-| `SUPPORT_EMAIL_ADDRESS` | Feedback recipient shown in the app |
+| `SUPPORT_EMAIL_ADDRESS` | Feedback email recipient |
 
 Release builds require all six settings. The five remote settings must use HTTPS.
 A Debug build without a support address disables feedback sending. Keep real

@@ -52,6 +52,7 @@ final class LiveHangarRepository: HangarRepository {
         let didRefreshAccountOverview: Bool
         let didRefreshReferralStats: Bool
         let accountHandle: String?
+        let accountDisplayName: String?
         let avatarURL: URL?
         let primaryOrganization: AccountOrganization?
         let didRefreshPrimaryOrganization: Bool
@@ -87,17 +88,15 @@ final class LiveHangarRepository: HangarRepository {
             guard value.didRefreshAccountOverview || value.didRefreshReferralStats else {
                 throw LiveHangarRepositoryError.unexpectedMarkup(AppLocalizer.string("Unable to refresh account information."))
             }
-            return base.updatingAccount(accountHandle: value.accountHandle ?? base.accountHandle,
-                avatarURL: value.avatarURL ?? base.avatarURL,
+            return base.updatingAccount(accountHandle: value.accountHandle,
+                accountDisplayName: value.accountDisplayName, avatarURL: value.avatarURL ?? base.avatarURL,
                 primaryOrganization: value.didRefreshPrimaryOrganization ? value.primaryOrganization : base.primaryOrganization,
                 didRefreshPrimaryOrganization: value.didRefreshPrimaryOrganization || base.didRefreshPrimaryOrganization,
                 storeCreditUSD: value.storeCreditUSD ?? base.storeCreditUSD, totalSpendUSD: value.totalSpendUSD ?? base.totalSpendUSD,
                 referralStats: value.didRefreshReferralStats ? value.referralStats : base.referralStats, gameAccess: value.gameAccess)
         }
-        async let logs = sectionResult {
-            try await self.refreshHangarLogData(for: session, from: base, mode: .initial, progress: { _ in })
-        }
-        let resolved = await [SnapshotSection.hangar: hangar, .buyback: buyback, .account: account, .hangarLog: logs]
+        // Hangar Log is fetched only when its page requests it.
+        let resolved = await [SnapshotSection.hangar: hangar, .buyback: buyback, .account: account]
         try Task.checkCancellation()
         let successes = resolved.values.filter { if case .success = $0 { return true }; return false }.count
         if successes == 0, let error = resolved.values.compactMap({ if case .failure(let error) = $0 { return error }; return nil }).first {
@@ -363,12 +362,13 @@ final class LiveHangarRepository: HangarRepository {
         let gameAccess = await fetchedGameAccess
 
         return snapshot.updatingAccount(
-            accountHandle: accountContext.accountHandle ?? snapshot.accountHandle,
-            avatarURL: accountContext.didRefreshAccountOverview ? accountContext.avatarURL : snapshot.avatarURL,
+            accountHandle: accountContext.accountHandle,
+            accountDisplayName: accountContext.accountDisplayName,
+            avatarURL: accountContext.avatarURL ?? snapshot.avatarURL,
             primaryOrganization: accountContext.didRefreshPrimaryOrganization ? accountContext.primaryOrganization : snapshot.primaryOrganization,
             didRefreshPrimaryOrganization: accountContext.didRefreshPrimaryOrganization || snapshot.didRefreshPrimaryOrganization,
-            storeCreditUSD: accountContext.didRefreshAccountOverview ? accountContext.storeCreditUSD : snapshot.storeCreditUSD,
-            totalSpendUSD: accountContext.didRefreshAccountOverview ? accountContext.totalSpendUSD : snapshot.totalSpendUSD,
+            storeCreditUSD: accountContext.storeCreditUSD ?? snapshot.storeCreditUSD,
+            totalSpendUSD: accountContext.totalSpendUSD ?? snapshot.totalSpendUSD,
             referralStats: accountContext.didRefreshReferralStats ? accountContext.referralStats : snapshot.referralStats,
             gameAccess: gameAccess,
             lastSyncedAt: (accountContext.didRefreshAccountOverview || accountContext.didRefreshReferralStats) ? .now : snapshot.lastSyncedAt
@@ -479,6 +479,7 @@ final class LiveHangarRepository: HangarRepository {
             didRefreshAccountOverview: accountContext.didRefreshAccountOverview,
             didRefreshReferralStats: accountContext.didRefreshReferralStats,
             accountHandle: accountContext.accountHandle,
+            accountDisplayName: accountContext.accountDisplayName,
             avatarURL: accountContext.avatarURL,
             primaryOrganization: accountContext.primaryOrganization,
             didRefreshPrimaryOrganization: accountContext.didRefreshPrimaryOrganization,
@@ -622,6 +623,66 @@ final class LiveHangarRepository: HangarRepository {
             reason: reason,
             issueCouncilURL: issueCouncilURL
         )
+    }
+
+    func fetchBuybackDetails(for session: UserSession, pledge: BuybackPledge) async throws -> BuybackPledgeDetails {
+        if session.authMode == .developerPreview {
+            return try await previewRepository.fetchBuybackDetails(for: session, pledge: pledge)
+        }
+
+        try validate(session: session)
+        let upgrade = pledge.upgradeContext.flatMap { $0.isValid ? $0 : nil }
+        let path = pledge.buybackUpgradePath
+        let client = RSIAccountHTTPPageClient(cookies: session.cookies)
+        guard upgrade != nil || path != nil else {
+            return try await client.fetchBuybackDetails(pledgeID: pledge.id)
+        }
+        if upgrade == nil {
+            // Older records can lack upgrade IDs. A title containing “to” may
+            // also be an ordinary pledge, so keep its detail lookup available.
+            do {
+                let details = try await client.fetchBuybackDetails(pledgeID: pledge.id)
+                if details.price != nil || !details.ships.isEmpty || !details.items.isEmpty { return details }
+            } catch {
+                // RSI may deny the ordinary detail route for a CCU. The
+                // account page will establish whether the session is expired.
+                try Task.checkCancellation()
+            }
+        }
+
+        let generation = refreshDiagnostics.generation
+        let details: BuybackPledgeDetails?
+        let outcome: String
+        do {
+            // Do not share the temporary upgrade context with refresh or checkout.
+            let quote = try await RSIAccountPageBrowser().fetchBuybackUpgradeQuote(
+                using: session.cookies, pledgeID: pledge.id, upgrade: upgrade
+            )
+            details = try quote.pledgeDetails()
+            outcome = quote.outcome.rawValue
+        } catch let error as LiveHangarRepositoryError where error.requiresReauthentication {
+            throw error
+        } catch {
+            try Task.checkCancellation()
+            details = nil
+            outcome = "pageLoad"
+        }
+
+        try Task.checkCancellation()
+        if let details, details.price != nil { return details }
+        if generation == refreshDiagnostics.generation {
+            recordRefreshDiagnostics(stage: "buyback.quote", summary: "RSI did not confirm a CCU buy-back price.",
+                detail: "outcome=\(outcome)", level: .warning)
+        }
+        let estimate: Decimal?
+        if let path, let catalog = try? await shipCatalogStore.catalog(using: shipCatalogClient) {
+            estimate = catalog.buybackUpgradeEstimateUSD(for: path)
+        } else {
+            estimate = nil
+        }
+        try Task.checkCancellation()
+        return BuybackPledgeDetails(price: nil, ships: [], items: details?.items ?? [],
+            description: nil, catalogEstimateUSD: estimate)
     }
 
     func prepareBuybackCheckout(
@@ -2257,9 +2318,7 @@ final class LiveHangarRepository: HangarRepository {
         let activeBrowser = activeBrowser ?? browser
         let accountOverview = try await optionalAccountFetch {
             try await activeBrowser.fetchAccountOverview(
-                using: session.cookies,
-                accountHandle: session.handle,
-                profileName: session.displayName
+                using: session.cookies
             )
         }
         let didRefreshAccountOverview = accountOverview != nil
@@ -2283,9 +2342,16 @@ final class LiveHangarRepository: HangarRepository {
             )
         )
 
-        let refreshedReferralStats = try await optionalAccountFetch {
-            try await activeBrowser.fetchReferralStats(using: session.cookies)
+        let refreshedReferralStats: ReferralStats?
+        do {
+            refreshedReferralStats = try await optionalAccountFetch {
+                try await activeBrowser.fetchReferralStats(using: session.cookies)
+            }
+        } catch where accountOverview?.accountHandle != nil {
+            // Keep the profile read even if the separate referral page denies access.
+            refreshedReferralStats = nil
         }
+        try Task.checkCancellation()
         let didRefreshReferralStats = refreshedReferralStats != nil
         let referralStats = refreshedReferralStats ?? .unavailable
         let currentReferralDetail = referralStats.currentLadderCount.map {
@@ -2323,6 +2389,7 @@ final class LiveHangarRepository: HangarRepository {
 
         return AccountRefreshContext(
             accountHandle: accountOverview?.accountHandle,
+            accountDisplayName: accountOverview?.accountDisplayName,
             avatarURL: accountOverview?.avatarURL,
             primaryOrganization: accountOverview?.primaryOrganization,
             storeCreditUSD: accountOverview?.storeCreditUSD,
@@ -3055,6 +3122,24 @@ actor RSIAccountHTTPPageClient {
         )
     }
 
+    func fetchBuybackDetails(pledgeID: Int) async throws -> BuybackPledgeDetails {
+        guard pledgeID > 0 else { throw URLError(.badURL) }
+        let path = "/pledge/buyback/\(pledgeID)"
+        let url = URL(string: "https://robertsspaceindustries.com\(path)")!
+        let payload = try await fetchHTML(url: url, logSuccess: false)
+        try Task.checkCancellation()
+
+        // RSI may add a language prefix, but must return the selected pledge.
+        let finalPath = payload.finalURL.path
+        guard finalPath == path || finalPath == "/en" + path else {
+            if finalPath.contains("/login") || finalPath.contains("/signin") {
+                throw LiveHangarRepositoryError.sessionExpired
+            }
+            throw URLError(.resourceUnavailable)
+        }
+        return try RSIAccountHTMLParser.parseBuybackDetails(html: payload.html)
+    }
+
     nonisolated static func loadPledgeChunk(
         using cookies: [SessionCookie],
         pages: [Int],
@@ -3144,10 +3229,13 @@ actor RSIAccountHTTPPageClient {
     }
 
     private func fetchHTML(path: String, page: Int, pageSize: Int) async throws -> HTTPPagePayload {
+        try await fetchHTML(url: pageURL(path: path, page: page, pageSize: pageSize), logSuccess: page == 1)
+    }
+
+    private func fetchHTML(url requestedURL: URL, logSuccess: Bool) async throws -> HTTPPagePayload {
         let performanceInterval = PerformanceTrace.begin("FetchHTML")
         defer { PerformanceTrace.end("FetchHTML", performanceInterval) }
 
-        let requestedURL = try pageURL(path: path, page: page, pageSize: pageSize)
         var request = URLRequest(url: requestedURL)
         request.httpMethod = "GET"
         request.timeoutInterval = timeoutSeconds
@@ -3190,7 +3278,7 @@ actor RSIAccountHTTPPageClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: collector)
+            (data, response) = try await BoundedHTTP.data(for: request, session: session, delegate: collector, maximumBytes: ResourceLimits.htmlBytes)
         } catch {
             let detail = directHTTPDiagnostics(summary: "Direct RSI HTTP page load failed.",
                 requestedURL: requestedURL, response: nil, data: nil, underlyingError: error) + "\n" + context()
@@ -3200,7 +3288,7 @@ actor RSIAccountHTTPPageClient {
         }
         // Successful first pages establish connection context without recording
         // every successful inventory page in the bounded support log.
-        if page == 1 || (response as? HTTPURLResponse).map({ !(200..<300).contains($0.statusCode) }) == true {
+        if logSuccess || (response as? HTTPURLResponse).map({ !(200..<300).contains($0.statusCode) }) == true {
             let failed = (response as? HTTPURLResponse).map { !(200..<300).contains($0.statusCode) } ?? true
             let detail = directHTTPDiagnostics(summary: "Direct RSI HTTP response received.",
                 requestedURL: requestedURL, response: response, data: data, underlyingError: nil) + "\n" + context()
@@ -3397,6 +3485,40 @@ actor RSIAccountHTTPPageClient {
 }
 
 nonisolated enum RSIAccountHTMLParser {
+    static func parseBuybackDetails(html: String) throws -> BuybackPledgeDetails {
+        let title = firstText(in: html, selectors: [".buy-back-title"])
+        guard !title.isEmpty else {
+            if isAccessDenied(html: html, title: firstText(in: html, selectors: ["title"])) {
+                throw LiveHangarRepositoryError.sessionExpired
+            }
+            throw URLError(.cannotParseResponse)
+        }
+
+        let price = firstElement(in: html, selector: ".price .final-price").flatMap { element -> BuybackPledgeDetails.Price? in
+            guard let value = attribute("data-value", in: element.openingTag),
+                  let minorUnits = Int64(value), minorUnits >= 0,
+                  let currency = attribute("data-currency", in: element.openingTag)?.uppercased(),
+                  currency.range(of: #"^[A-Z]{3}$"#, options: .regularExpression) != nil else {
+                return nil
+            }
+            // RSI's store data-value is in hundredths of the displayed currency.
+            return .init(amount: Decimal(minorUnits) / 100, currencyCode: currency)
+        }
+
+        let listings = elements(in: html, tag: nil, className: "package-listing")
+        let ships = listings.filter { openingTagHasClass("ship", openingTag: $0.openingTag) }
+            .flatMap { elements(in: $0.html, tag: "li", className: nil) }
+            .map { firstText(in: $0.html, selectors: [".info span"]) }
+            .filter { !$0.isEmpty }
+        let items = listings.filter { openingTagHasClass("item", openingTag: $0.openingTag) }
+            .flatMap { elements(in: $0.html, tag: "li", className: nil) }
+            .map { normalizedText(textContent($0.html)) }
+            .filter { !$0.isEmpty }
+
+        return BuybackPledgeDetails(price: price, ships: ships, items: items,
+            description: firstText(in: html, selectors: [".buy-back-description"]).nilIfEmpty)
+    }
+
     static func parsePledgePage(
         html: String,
         pageURL: URL,
@@ -3571,7 +3693,8 @@ nonisolated enum RSIAccountHTMLParser {
     }
 
     private static func parseBuybackArticle(_ article: HTMLElementFragment, pageURL: URL) -> RemoteBuybackPledge {
-        let button = firstElement(in: article.html, selector: ".holosmallbtn")
+        let button = firstElement(in: article.html, selector: ".js-open-ship-upgrades")
+            ?? firstElement(in: article.html, selector: ".holosmallbtn")
             ?? firstElementWithAttribute(in: article.html, tag: "a", attribute: "href", containing: "/pledge/buyback/")
         let href = button.flatMap { attribute("href", in: $0.openingTag) } ?? ""
         let hrefID = href.split(separator: "/").last.flatMap { Int($0) }
@@ -4582,6 +4705,25 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
         )
     }
 
+    fileprivate func fetchBuybackUpgradeQuote(
+        using cookies: [SessionCookie], pledgeID: Int, upgrade: BuybackUpgradeContext?
+    ) async throws -> RSIBuybackUpgradeQuote {
+        let url = try storefrontURL(path: "/en/account/buy-back-pledges")
+        let quoteCookies = cookies.filter { $0.name.caseInsensitiveCompare("Rsi-ShipUpgrades-Context") != .orderedSame }
+        try await prepareWebView(with: quoteCookies)
+        try Task.checkCancellation()
+        try await load(url: url)
+        guard RSISecurityPolicy.sameOrigin(url, webView.url) else {
+            throw LiveHangarRepositoryError.sessionExpired
+        }
+        let quote = try await evaluate(script: RSIBuybackUpgradeQuote.script, arguments: [
+            "pledgeID": pledgeID, "fromID": upgrade?.fromShipID ?? 0,
+            "toShipID": upgrade?.toShipID ?? 0, "skuID": upgrade?.toSkuID ?? 0
+        ], as: RSIBuybackUpgradeQuote.self)
+        try Task.checkCancellation()
+        return quote
+    }
+
     fileprivate func prepareBuybackCheckout(
         using cookies: [SessionCookie],
         pledge: BuybackPledge
@@ -5105,55 +5247,41 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
         )
     }
 
-    fileprivate func fetchAccountOverview(
-        using cookies: [SessionCookie],
-        accountHandle: String,
-        profileName: String
-    ) async throws -> AccountOverview {
-        let url = try storefrontURL(path: "/en/")
+    fileprivate func fetchAccountOverview(using cookies: [SessionCookie]) async throws -> AccountOverview {
+        let dashboardURL = try storefrontURL(path: "/en/account/dashboard")
         try await prepareWebView(with: cookies)
-        try await load(url: url)
-
-        let payload = try await evaluate(script: Self.accountBalancesExtractionScript, as: RemoteAccountBalances.self)
-
-        if payload.accessDenied {
+        try await load(url: dashboardURL)
+        let dashboard = try await evaluate(script: RSIAccountDashboard.script, as: RSIAccountDashboard.self)
+        if dashboard.accessDenied {
             throw LiveHangarRepositoryError.sessionExpired
         }
 
-        let storeCreditUSD: Decimal?
-        if let graphQLStoreCreditValue = payload.graphQLStoreCreditValue?.nilIfEmpty,
-           let parsedStoreCredit = RSIStoreCreditParser.parseStructuredMinorUnits(graphQLStoreCreditValue)
-        {
-            storeCreditUSD = parsedStoreCredit
-        } else if let storeCreditText = payload.storeCreditText?.nilIfEmpty {
-            storeCreditUSD = RSIStoreCreditParser.parseCurrencyText(storeCreditText)
-        } else {
-            storeCreditUSD = nil
+        let totalSpendUSD: Decimal?
+        do {
+            let billingURL = try storefrontURL(path: "/en/account/billing")
+            try await load(url: billingURL)
+            let billing = try await evaluate(script: Self.billingSummaryExtractionScript, as: RemoteBillingSummary.self)
+            if billing.accessDenied {
+                throw LiveHangarRepositoryError.sessionExpired
+            }
+            totalSpendUSD = billing.totalSpendText.flatMap(RSIStoreCreditParser.parseCurrencyText)
+        } catch {
+            try Task.checkCancellation()
+            guard dashboard.handle != nil else { throw error }
+            totalSpendUSD = nil
         }
 
-        let billingURL = try storefrontURL(path: "/en/account/billing")
-        try await load(url: billingURL)
-
-        let billingPayload = try await evaluate(script: Self.billingSummaryExtractionScript, as: RemoteBillingSummary.self)
-
-        if billingPayload.accessDenied {
-            throw LiveHangarRepositoryError.sessionExpired
+        guard dashboard.handle != nil || totalSpendUSD != nil else {
+            throw LiveHangarRepositoryError.unexpectedMarkup("RSI did not return an account dashboard profile.")
         }
-
-        let resolvedAccountHandle = RSIProfileHandleResolver.resolve(
-            from: [payload.profileHandle, accountHandle, profileName]
-        )
-        let primaryOrganizationOverview = try? await fetchPrimaryOrganization(
-            profileCandidates: [resolvedAccountHandle, accountHandle, profileName].compactMap { $0 }
-        )
-
         return AccountOverview(
-            accountHandle: resolvedAccountHandle,
-            storeCreditUSD: storeCreditUSD,
-            totalSpendUSD: billingPayload.totalSpendText.flatMap(RSIStoreCreditParser.parseCurrencyText),
-            avatarURL: normalizedRSIURL(from: payload.avatarURL),
-            primaryOrganization: primaryOrganizationOverview?.organization,
-            didRefreshPrimaryOrganization: primaryOrganizationOverview?.didRefreshPrimaryOrganization ?? false
+            accountHandle: dashboard.handle,
+            accountDisplayName: dashboard.displayName,
+            storeCreditUSD: dashboard.storeCreditUSD,
+            totalSpendUSD: totalSpendUSD,
+            avatarURL: dashboard.avatarURL,
+            primaryOrganization: dashboard.organization,
+            didRefreshPrimaryOrganization: dashboard.didReadOrganization
         )
     }
 
@@ -5183,55 +5311,6 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
             legacyGraphQLCount: legacyPayload.graphQLCount,
             legacyParsedCount: legacyPayload.legacyLadderCount,
             legacyPageUnavailable: legacyPayload.pageUnavailable
-        )
-    }
-
-    private func fetchPrimaryOrganization(profileCandidates: [String]) async throws -> PrimaryOrganizationOverview {
-        let resolvedCandidates = profileCandidates
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .reduce(into: [String]()) { uniqueCandidates, candidate in
-                if !uniqueCandidates.contains(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
-                    uniqueCandidates.append(candidate)
-                }
-            }
-
-        guard !resolvedCandidates.isEmpty else {
-            return PrimaryOrganizationOverview(
-                organization: nil,
-                didRefreshPrimaryOrganization: false
-            )
-        }
-
-        var didReachCitizenDossier = false
-
-        for candidate in resolvedCandidates {
-            let dossierURL = try citizenDossierURL(profileName: candidate)
-            try await load(url: dossierURL)
-
-            let payload = try await evaluate(script: Self.primaryOrganizationExtractionScript, as: RemotePrimaryOrganization.self)
-
-            if payload.accessDenied {
-                throw LiveHangarRepositoryError.sessionExpired
-            }
-
-            guard !payload.pageUnavailable else {
-                continue
-            }
-
-            didReachCitizenDossier = true
-
-            if let organization = payload.organization {
-                return PrimaryOrganizationOverview(
-                    organization: organization,
-                    didRefreshPrimaryOrganization: true
-                )
-            }
-        }
-
-        return PrimaryOrganizationOverview(
-            organization: nil,
-            didRefreshPrimaryOrganization: didReachCitizenDossier
         )
     }
 
@@ -5720,41 +5799,6 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
         return url
     }
 
-    private func citizenDossierURL(profileName: String) throws -> URL {
-        let allowedCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        guard let encodedProfileName = profileName.addingPercentEncoding(withAllowedCharacters: allowedCharacters) else {
-            throw LiveHangarRepositoryError.unexpectedMarkup("Unable to build the RSI citizen dossier URL.")
-        }
-
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "robertsspaceindustries.com"
-        components.percentEncodedPath = "/en/citizens/\(encodedProfileName)"
-
-        guard let url = components.url else {
-            throw LiveHangarRepositoryError.unexpectedMarkup("Unable to build the RSI citizen dossier URL.")
-        }
-
-        return url
-    }
-
-    private func normalizedRSIURL(from rawValue: String?) -> URL? {
-        guard let trimmedValue = rawValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmedValue.isEmpty else {
-            return nil
-        }
-
-        if trimmedValue.hasPrefix("//") {
-            return URL(string: "https:\(trimmedValue)")
-        }
-
-        if trimmedValue.hasPrefix("/") {
-            return URL(string: "https://robertsspaceindustries.com\(trimmedValue)")
-        }
-
-        return URL(string: trimmedValue)
-    }
-
     private static let pledgesExtractionScript = """
     await new Promise(resolve => setTimeout(resolve, 150));
 
@@ -6220,489 +6264,6 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
       errors: responseErrors,
       failureMessage: responseErrors.length ? rawBody.slice(0, 500) : '',
       ships
-    };
-    """
-
-    private static let accountBalancesExtractionScript = """
-    const normalizeText = (value) => String(value || '').replace(/\\s+/g, ' ').trim();
-    const isVisible = (node) => {
-      if (!node || !(node instanceof Element)) {
-        return false;
-      }
-
-      const style = window.getComputedStyle(node);
-      if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity || '1') === 0) {
-        return false;
-      }
-
-      const rect = node.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
-    };
-
-    const findVisibleAccountPanel = () => {
-      const stablePanel = document.querySelector('[data-cy-id="account-sidepanel"]');
-      if (stablePanel && isVisible(stablePanel)) {
-        return stablePanel;
-      }
-
-      const panels = Array.from(document.querySelectorAll('body *'))
-        .filter((node) => {
-          if (!isVisible(node)) {
-            return false;
-          }
-
-          const text = normalizeText(node.textContent).toLowerCase();
-          if (!text.includes('store credit')) {
-            return false;
-          }
-
-          return text.includes('credits') || text.includes('my hangar') || text.includes('account dashboard');
-        })
-        .sort((lhs, rhs) => rhs.getBoundingClientRect().height - lhs.getBoundingClientRect().height);
-
-      return panels[0] || null;
-    };
-
-    const findAvatarTrigger = () => {
-      const labeledCandidates = Array.from(document.querySelectorAll('button, a, [role="button"], summary'))
-        .filter((node) => {
-          if (!isVisible(node)) {
-            return false;
-          }
-
-          const haystack = [
-            node.textContent,
-            node.getAttribute?.('aria-label'),
-            node.getAttribute?.('title'),
-            node.className
-          ]
-            .map(normalizeText)
-            .join(' ')
-            .toLowerCase();
-
-          return ['account', 'my rsi', 'my account', 'profile', 'avatar', 'user'].some((label) => haystack.includes(label));
-        });
-
-      const imageCandidates = Array.from(document.querySelectorAll('header img, nav img, button img, a img, [role="button"] img, img'))
-        .map((image) => image.closest('button, a, [role="button"], summary') || image)
-        .filter((node) => {
-          if (!isVisible(node)) {
-            return false;
-          }
-
-          const rect = node.getBoundingClientRect();
-          if (rect.top > window.innerHeight * 0.35 || rect.left < window.innerWidth * 0.55) {
-            return false;
-          }
-
-          const haystack = [
-            node.getAttribute?.('aria-label'),
-            node.getAttribute?.('title'),
-            node.className,
-            node.querySelector?.('img')?.getAttribute?.('alt')
-          ]
-            .map(normalizeText)
-            .join(' ')
-            .toLowerCase();
-
-          return haystack.includes('avatar')
-            || haystack.includes('profile')
-            || haystack.includes('account')
-            || haystack.includes('user')
-            || node.querySelector?.('img') !== null;
-        });
-
-      const candidates = [...labeledCandidates, ...imageCandidates];
-      candidates.sort((lhs, rhs) => {
-        const lhsRect = lhs.getBoundingClientRect();
-        const rhsRect = rhs.getBoundingClientRect();
-        if (lhsRect.right !== rhsRect.right) {
-          return rhsRect.right - lhsRect.right;
-        }
-
-        return lhsRect.top - rhsRect.top;
-      });
-
-      return candidates[0] || null;
-    };
-
-    const waitForAccountPanel = async (timeoutMs = 1500) => {
-      const startedAt = Date.now();
-      while (Date.now() - startedAt < timeoutMs) {
-        const panel = findVisibleAccountPanel();
-        if (panel) {
-          return panel;
-        }
-
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-
-      return findVisibleAccountPanel();
-    };
-
-    const openAccountPanelIfNeeded = async () => {
-      if (findVisibleAccountPanel()) {
-        return;
-      }
-
-      document.dispatchEvent(
-        new CustomEvent('plt-client.sidePanel.toggle', {
-          detail: {
-            type: 'account',
-            open: true
-          }
-        })
-      );
-
-      if (await waitForAccountPanel(1200)) {
-        return;
-      }
-
-      const trigger = findAvatarTrigger();
-      if (!trigger) {
-        return;
-      }
-
-      trigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true, cancelable: true, view: window }));
-      trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, cancelable: true, view: window }));
-      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-      trigger.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-      trigger.click?.();
-      await waitForAccountPanel(1200);
-    };
-
-    const fetchStructuredStoreCreditValue = async () => {
-      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-      if (!csrfToken) {
-        return '';
-      }
-
-      const query = `query AccountDashboardForCredits {
-        accountDashboard {
-          account {
-            creditsData {
-              label
-              currency
-              symbol
-              value
-              variant
-            }
-          }
-        }
-      }`;
-
-      try {
-        const response = await fetch('/graphql', {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json;charset=UTF-8',
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': csrfToken
-          },
-          body: JSON.stringify({
-            operationName: 'AccountDashboardForCredits',
-            query,
-            variables: {}
-          })
-        });
-
-        const rawBody = await response.text();
-        let payload = null;
-        try {
-          payload = JSON.parse(rawBody);
-        } catch {
-          return '';
-        }
-
-        const credits = payload?.data?.accountDashboard?.account?.creditsData;
-        if (!Array.isArray(credits)) {
-          return '';
-        }
-
-        const storeCredit = credits.find((credit) => {
-          const label = normalizeText(credit?.label).toLowerCase();
-          const variant = normalizeText(credit?.variant).toLowerCase();
-          return label.includes('store credit') || variant.includes('store');
-        }) || credits.find((credit) => normalizeText(credit?.currency).toUpperCase() === 'USD');
-
-        if (!storeCredit) {
-          return '';
-        }
-
-        const value = typeof storeCredit.value === 'number'
-          ? storeCredit.value
-          : Number.parseFloat(String(storeCredit.value || ''));
-
-        return Number.isFinite(value) ? String(value) : '';
-      } catch {
-        return '';
-      }
-    };
-
-    const extractStoreCreditText = (sourceNode) => {
-      const snippets = [];
-      const collectSnippet = (value) => {
-        const normalized = normalizeText(value);
-        if (normalized) {
-          snippets.push(normalized);
-        }
-      };
-
-      if (sourceNode) {
-        collectSnippet(sourceNode.textContent);
-
-        Array.from(sourceNode.querySelectorAll('*')).forEach((node) => {
-          const haystack = [
-            node.textContent,
-            node.parentElement?.textContent,
-            node.previousElementSibling?.textContent,
-            node.nextElementSibling?.textContent
-          ];
-
-          haystack.forEach(collectSnippet);
-        });
-      }
-
-      collectSnippet(document.body.innerText);
-
-      for (const snippet of snippets) {
-        const match =
-          snippet.match(/store credit[^$\\d-]{0,80}(\\$?\\d[\\d,]*(?:\\.\\d{1,2})?)/i) ||
-          snippet.match(/(\\$?\\d[\\d,]*(?:\\.\\d{1,2})?)[^$\\d-]{0,40}store credit/i);
-
-        if (match?.[1]) {
-          return match[1];
-        }
-      }
-
-      return '';
-    };
-
-    const extractAvatarURL = (sourceNode, triggerNode) => {
-      const candidates = [];
-      const collectFrom = (root, priority) => {
-        if (!root || !(root instanceof Element)) {
-          return;
-        }
-
-        const imageNodes = root.matches('img')
-          ? [root]
-          : Array.from(root.querySelectorAll('img'));
-
-        imageNodes.forEach((imageNode) => {
-          if (!(imageNode instanceof HTMLImageElement) || !isVisible(imageNode)) {
-            return;
-          }
-
-          const rect = imageNode.getBoundingClientRect();
-          if (rect.width < 24 || rect.height < 24) {
-            return;
-          }
-
-          const url = normalizeText(imageNode.currentSrc || imageNode.src || imageNode.getAttribute('src'));
-          if (!url) {
-            return;
-          }
-
-          candidates.push({
-            url,
-            priority,
-            area: rect.width * rect.height,
-            squareness: Math.abs(rect.width - rect.height)
-          });
-        });
-      };
-
-      collectFrom(sourceNode, 2);
-      collectFrom(triggerNode, 1);
-      collectFrom(document.querySelector('header'), 0);
-      collectFrom(document.querySelector('nav'), 0);
-
-      candidates.sort((lhs, rhs) => {
-        if (lhs.priority !== rhs.priority) {
-          return rhs.priority - lhs.priority;
-        }
-
-        if (lhs.area !== rhs.area) {
-          return rhs.area - lhs.area;
-        }
-
-        return lhs.squareness - rhs.squareness;
-      });
-
-      const bestCandidate = candidates[0];
-      if (!bestCandidate) {
-        return '';
-      }
-
-      try {
-        return new URL(bestCandidate.url, window.location.href).href;
-      } catch {
-        return bestCandidate.url;
-      }
-    };
-
-    const extractProfileHandle = (sourceNode, triggerNode) => {
-      const roots = [sourceNode, triggerNode, document.querySelector('header'), document.querySelector('nav')]
-        .filter((root, index, values) => root && values.indexOf(root) === index);
-
-      for (const root of roots) {
-        const links = root.matches?.('a[href*="/citizens/"]')
-          ? [root]
-          : Array.from(root.querySelectorAll?.('a[href*="/citizens/"]') || []);
-
-        for (const link of links) {
-          try {
-            const url = new URL(link.getAttribute('href') || link.href, window.location.href);
-            const match = url.pathname.match(new RegExp('/citizens/([^/?#]+)', 'i'));
-            if (!match?.[1]) {
-              continue;
-            }
-
-            const handle = decodeURIComponent(match[1]).trim();
-            if (handle && !handle.includes('@')) {
-              return handle;
-            }
-          } catch {
-            continue;
-          }
-        }
-      }
-
-      return '';
-    };
-
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const graphQLStoreCreditValue = await fetchStructuredStoreCreditValue();
-    const avatarTrigger = findAvatarTrigger();
-    await openAccountPanelIfNeeded();
-
-    const accessDenied = document.title.toLowerCase().includes('access denied') || document.body.innerText.includes('Access denied');
-    const accountPanel = findVisibleAccountPanel();
-    const storeCreditText = extractStoreCreditText(accountPanel);
-    const avatarURL = extractAvatarURL(accountPanel, avatarTrigger);
-    const profileHandle = extractProfileHandle(accountPanel, avatarTrigger);
-
-    return {
-      accessDenied,
-      graphQLStoreCreditValue: graphQLStoreCreditValue || null,
-      storeCreditText: storeCreditText || null,
-      avatarURL: avatarURL || null,
-      profileHandle: profileHandle || null
-    };
-    """
-
-    private static let primaryOrganizationExtractionScript = """
-    const normalizeText = (value) => String(value || '').replace(/\\s+/g, ' ').trim();
-
-    const accessDenied =
-      document.title.toLowerCase().includes('access denied') ||
-      document.body.innerText.includes('Access denied');
-
-    const dossierRoot =
-      document.querySelector('.citizen-record') ||
-      document.querySelector('.profile-content') ||
-      document.querySelector('.left-col') ||
-      document.querySelector('.right-col') ||
-      document.querySelector('.main-org') ||
-      document.querySelector('.box-content.org.main');
-
-    if (!dossierRoot) {
-      return {
-        accessDenied,
-        pageUnavailable: true,
-        organizationName: null,
-        organizationRank: null
-      };
-    }
-
-    const extractionRoots = [];
-    const pushUniqueRoot = (root) => {
-      if (root && !extractionRoots.includes(root)) {
-        extractionRoots.push(root);
-      }
-    };
-
-    [
-      document.querySelector('.main-org .info'),
-      document.querySelector('.main-org'),
-      document.querySelector('.box-content.org.main .info'),
-      document.querySelector('.box-content.org.main'),
-      document.querySelector('.right-col')
-    ].forEach(pushUniqueRoot);
-
-    let organization = {
-      name: '',
-      rank: ''
-    };
-
-    extractionRoots.forEach((root) => {
-      Array.from(root.querySelectorAll('.entry')).forEach((entry, index) => {
-        const label = normalizeText(entry.querySelector('.label')?.textContent).toLowerCase();
-        const linkedValue = normalizeText(entry.querySelector('a[href*="/orgs/"]')?.textContent);
-        const strongValue = normalizeText(entry.querySelector('strong')?.textContent);
-        const plainValue = normalizeText(entry.querySelector('.value')?.textContent);
-        const value = linkedValue || plainValue || strongValue;
-
-        if (!value) {
-          return;
-        }
-
-        if ((label.includes('main organization') || label.includes('organization')) && !organization.name) {
-          organization.name = value;
-          return;
-        }
-
-        if ((label.includes('organization rank') || label === 'rank') && !organization.rank) {
-          organization.rank = value;
-          return;
-        }
-
-        if (!label && !organization.name && linkedValue) {
-          organization.name = linkedValue;
-          return;
-        }
-
-        if (!label && !organization.name && index === 0) {
-          organization.name = value;
-          return;
-        }
-      });
-
-      if (!organization.name) {
-        const fallbackLink = root.querySelector('a[href*="/orgs/"]');
-        const fallbackName = normalizeText(fallbackLink?.textContent);
-        if (fallbackName) {
-          organization.name = fallbackName;
-        }
-      }
-
-      if (!organization.rank) {
-        const strongValues = Array.from(root.querySelectorAll('.entry strong'))
-          .map((item) => normalizeText(item.textContent))
-          .filter(Boolean);
-
-        if (strongValues.length >= 3) {
-          organization.rank = strongValues[2];
-        }
-      }
-    });
-
-    if (!organization.name) {
-      const dossierOrgLink = dossierRoot.querySelector('a[href*="/orgs/"]');
-      const dossierOrgName = normalizeText(dossierOrgLink?.textContent);
-      if (dossierOrgName) {
-        organization.name = dossierOrgName;
-      }
-    }
-
-    return {
-      accessDenied,
-      pageUnavailable: false,
-      organizationName: organization.name || null,
-      organizationRank: organization.rank || null
     };
     """
 
@@ -7562,7 +7123,8 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
       totalPages: pageNumbers.length ? Math.max(...pageNumbers) : null,
       hasNextPage,
       items: articles.map((article) => {
-        const button = article.querySelector('.holosmallbtn, a[href*="/pledge/buyback/"]');
+        const button = article.querySelector('.js-open-ship-upgrades') ||
+          article.querySelector('.holosmallbtn, a[href*="/pledge/buyback/"]');
         const href = button?.getAttribute('href') || '';
         const hrefId = Number(href.split('/').filter(Boolean).pop());
         const dataId = Number(button?.getAttribute('data-pledgeid'));
@@ -7994,7 +7556,7 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
     };
     """
 
-    private static let prepareWBCCUCheckoutScript = """
+    static let prepareWBCCUCheckoutScript = """
     const normalizeText = (value) => String(value || '').replace(/\\s+/g, ' ').trim();
     const cookieValue = (name) => {
       const escapedName = name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
@@ -8052,52 +7614,65 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
     if (rsiToken) requestHeaders['x-rsi-token'] = rsiToken;
     if (rsiDevice) requestHeaders['x-rsi-device'] = rsiDevice;
 
-    const clearExistingCart = async () => {
-      const clearCartQuery = `mutation ClearCartMutation($storeFront: String) {
-        store(name: $storeFront) {
-          cart {
-            mutations { clear }
-            lineItemsQties
-          }
-        }
-      }`;
+    const cartErrors = (payload) => Array.isArray(payload?.errors)
+      ? payload.errors.map((entry) => normalizeText(entry?.message || JSON.stringify(entry))).filter(Boolean)
+      : [];
+    const cartFailure = (response, responseBody, detail) => ({
+      ok: false,
+      accessDenied: response.status === 401 || response.status === 403,
+      failureMessage: cartErrors(responseBody.payload).join(' ') || detail,
+      debugSummary: `cartReset: httpStatus=${response.status}, ${detail}, responsePreview=${normalizeText(responseBody.responseText).slice(0, 280) || 'n/a'}`
+    });
+    const readCartState = async () => {
       const response = await fetch('/graphql', {
-        method: 'POST',
-        credentials: 'include',
-        headers: requestHeaders,
+        method: 'POST', credentials: 'include', cache: 'no-store', headers: requestHeaders,
         body: JSON.stringify({
-          operationName: 'ClearCartMutation',
-          query: clearCartQuery,
+          operationName: 'VerifyWBCCUCartQuery',
+          query: `query VerifyWBCCUCartQuery($storeFront: String) {
+            store(name: $storeFront) { cart { lineItemsQties } }
+          }`,
           variables: { storeFront: 'pledge' }
         })
       });
-      const responseText = await response.text();
-      let payload = null;
-      try { payload = responseText ? JSON.parse(responseText) : null; } catch { payload = null; }
-
-      const errors = Array.isArray(payload?.errors)
-        ? payload.errors.map((entry) => normalizeText(entry?.message || JSON.stringify(entry))).filter(Boolean)
-        : [];
-      const remainingItemCount = Number(payload?.data?.store?.cart?.lineItemsQties);
-      const accessDenied = response.status === 401 || response.status === 403;
-      if (!response.ok || errors.length > 0 || !Number.isFinite(remainingItemCount) || remainingItemCount !== 0) {
-        return {
-          ok: false,
-          accessDenied,
-          failureMessage: normalizeText(
-            errors.join(' ')
-              || responseText
-              || 'RSI did not confirm that its cart was empty.'
-          ),
-          debugSummary: `cartClearMutation: httpStatus=${response.status}, remaining=${Number.isFinite(remainingItemCount) ? remainingItemCount : 'unknown'}, responsePreview=${normalizeText(responseText).slice(0, 280) || 'n/a'}`
-        };
+      const responseBody = await readJSONResponse(response);
+      const count = responseBody.payload?.data?.store?.cart?.lineItemsQties;
+      if (!response.ok || cartErrors(responseBody.payload).length > 0 ||
+          typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+        return cartFailure(response, responseBody, 'RSI did not return a valid current cart count.');
       }
+      return { ok: true, accessDenied: false, count };
+    };
+    const clearExistingCart = async () => {
+      // The upgrade session must already be initialized. Inspect that account's
+      // current cart; an already-empty cart needs no destructive mutation.
+      const before = await readCartState();
+      if (!before.ok) return before;
+      if (before.count === 0) return { ok: true, accessDenied: false, debugSummary: 'cartReset: verified empty' };
 
-      return {
-        ok: true,
-        accessDenied: false,
-        debugSummary: `cartClearMutation: httpStatus=${response.status}, remaining=${remainingItemCount}`
-      };
+      const response = await fetch('/graphql', {
+        method: 'POST', credentials: 'include', cache: 'no-store', headers: requestHeaders,
+        body: JSON.stringify({
+          operationName: 'ClearCartMutation',
+          query: `mutation ClearCartMutation($storeFront: String) {
+            store(name: $storeFront) { cart { mutations { clear } } }
+          }`,
+          variables: { storeFront: 'pledge' }
+        })
+      });
+      const responseBody = await readJSONResponse(response);
+      if (!response.ok || cartErrors(responseBody.payload).length > 0 ||
+          responseBody.payload?.data?.store?.cart?.mutations?.clear !== true) {
+        return cartFailure(response, responseBody, 'RSI did not confirm that the previous cart was cleared.');
+      }
+      // A sibling field in a mutation response is not a read-after-write check.
+      const after = await readCartState();
+      if (!after.ok) return after;
+      if (after.count !== 0) {
+        return { ok: false, accessDenied: false,
+          failureMessage: 'The previous RSI cart is still not empty. No selected upgrades were added.',
+          debugSummary: `cartReset: remaining=${after.count}` };
+      }
+      return { ok: true, accessDenied: false, debugSummary: 'cartReset: clear acknowledged, verified empty' };
     };
 
     const readJSONResponse = async (response) => {
@@ -8131,18 +7706,6 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
       return { ok: true, accessDenied: false };
     };
 
-    const cartClearResult = await clearExistingCart();
-    if (!cartClearResult.ok) {
-      return {
-        accessDenied: cartClearResult.accessDenied === true,
-        status: cartClearResult.accessDenied ? 'access-denied' : 'cart-clear-failed',
-        checkoutURL: null,
-        addedOfferIDs: [],
-        failureMessage: cartClearResult.failureMessage,
-        debugSummary: cartClearResult.debugSummary
-      };
-    }
-
     const authTokenResponse = await postJSON('/api/account/v2/setAuthToken', {}, 'upgrade auth token setup');
     if (!authTokenResponse.ok) {
       return {
@@ -8152,6 +7715,18 @@ final class RSIAccountPageBrowser: NSObject, WKNavigationDelegate {
         addedOfferIDs: [],
         failureMessage: authTokenResponse.failureMessage,
         debugSummary: authTokenResponse.debugSummary
+      };
+    }
+
+    const cartClearResult = await clearExistingCart();
+    if (!cartClearResult.ok) {
+      return {
+        accessDenied: cartClearResult.accessDenied === true,
+        status: cartClearResult.accessDenied ? 'access-denied' : 'cart-clear-failed',
+        checkoutURL: null,
+        addedOfferIDs: [],
+        failureMessage: cartClearResult.failureMessage,
+        debugSummary: cartClearResult.debugSummary
       };
     }
 
@@ -10945,6 +10520,7 @@ nonisolated enum RSIStoreCreditParser {
 
 private nonisolated struct AccountOverview {
     let accountHandle: String?
+    let accountDisplayName: String?
     let storeCreditUSD: Decimal?
     let totalSpendUSD: Decimal?
     let avatarURL: URL?
@@ -11205,34 +10781,6 @@ private nonisolated struct RemoteShipCatalogPayload: Decodable {
     let ships: [RemoteStoreShip]
 }
 
-private nonisolated struct RemoteAccountBalances: Decodable {
-    let accessDenied: Bool
-    let graphQLStoreCreditValue: String?
-    let storeCreditText: String?
-    let avatarURL: String?
-    let profileHandle: String?
-}
-
-private nonisolated struct RemotePrimaryOrganization: Decodable {
-    let accessDenied: Bool
-    let pageUnavailable: Bool
-    let organizationName: String?
-    let organizationRank: String?
-
-    var organization: AccountOrganization? {
-        guard let organizationName = organizationName?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !organizationName.isEmpty else {
-            return nil
-        }
-
-        let normalizedRank = organizationRank?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return AccountOrganization(
-            name: organizationName,
-            rank: normalizedRank?.isEmpty == false ? normalizedRank : nil
-        )
-    }
-}
-
 private nonisolated struct RemoteBillingSummary: Decodable {
     let accessDenied: Bool
     let totalSpendText: String?
@@ -11258,6 +10806,7 @@ private nonisolated struct RemoteLegacyReferralPage: Decodable {
 
 private nonisolated struct AccountRefreshContext {
     let accountHandle: String?
+    let accountDisplayName: String?
     let avatarURL: URL?
     let primaryOrganization: AccountOrganization?
     let storeCreditUSD: Decimal?
@@ -11266,11 +10815,6 @@ private nonisolated struct AccountRefreshContext {
     let didRefreshAccountOverview: Bool
     let didRefreshPrimaryOrganization: Bool
     let didRefreshReferralStats: Bool
-}
-
-private nonisolated struct PrimaryOrganizationOverview {
-    let organization: AccountOrganization?
-    let didRefreshPrimaryOrganization: Bool
 }
 
 nonisolated enum ReferralStatsResolver {

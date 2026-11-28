@@ -117,6 +117,12 @@ struct PreviewHangarRepository: HangarRepository {
         progress: @escaping RefreshProgressHandler,
         batchHandler _: HangarLogBatchHandler?
     ) async throws -> HangarSnapshot {
+        #if DEBUG || HANGAR_BENCHMARKS
+        if BenchmarkDashboardView.requestedSize != nil,
+           ProcessInfo.processInfo.environment["HANGAR_LOG_OPEN_FIXTURE"] == "1" {
+            return await HangarLogOpeningFixture.shared.refresh(snapshot)
+        }
+        #endif
         progress(
             RefreshProgress(
                 stage: .preview,
@@ -254,6 +260,21 @@ struct PreviewHangarRepository: HangarRepository {
             failureMessage: nil,
             cooldownRemainingSeconds: nil,
             updatedCookies: session.cookies
+        )
+    }
+
+    func fetchBuybackDetails(for _: UserSession, pledge: BuybackPledge) async throws -> BuybackPledgeDetails {
+        #if HANGAR_BENCHMARKS
+        if ProcessInfo.processInfo.environment["HANGAR_BUYBACK_ESTIMATE_FIXTURE"] == "1" {
+            try await Task.sleep(for: .seconds(6))
+            return BuybackPledgeDetails(price: nil, ships: [], items: [], description: nil, catalogEstimateUSD: 75)
+        }
+        #endif
+        return BuybackPledgeDetails(
+            price: .init(amount: 60, currencyCode: "USD"),
+            ships: [],
+            items: pledge.isUpgrade ? [pledge.title] : ["Star Citizen Digital Download", "6 Month Insurance"],
+            description: nil
         )
     }
 
@@ -629,3 +650,19 @@ private func referenceDate(year: Int, month: Int, day: Int) -> Date {
 private func sampleURL(_ slug: String) -> URL? {
     URL(string: "https://cdn.robertsspaceindustries.com/static/images/store/\(slug).jpg")
 }
+
+#if DEBUG || HANGAR_BENCHMARKS
+private actor HangarLogOpeningFixture {
+    static let shared = HangarLogOpeningFixture()
+    private var opens = 0
+
+    func refresh(_ snapshot: HangarSnapshot) -> HangarSnapshot {
+        opens += 1
+        let entry = HangarLogEntry(id: "log-opening-\(opens)", occurredAt: .now, action: .created,
+            itemName: "Log opened \(opens)", operatorName: "fixture", priceUSD: 1,
+            sourcePledgeID: nil, targetPledgeID: nil, orderCode: nil, reason: nil,
+            rawText: "Offline log-opening fixture")
+        return snapshot.updatingHangarLogs(hangarLogs: [entry])
+    }
+}
+#endif

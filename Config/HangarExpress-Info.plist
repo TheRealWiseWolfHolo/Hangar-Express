@@ -29,7 +29,7 @@
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>Hangar Express adds an event to your calendar only when you choose Add to Calendar.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Hangar Express uses Face ID to confirm irreversible RSI account actions like melting and gifting items.</string>
+	<string>Hangar Express uses Face ID to unlock the app and confirm irreversible RSI account actions like melting and gifting items.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Hangar Express adds CCU calculation images to your photo library when you choose Save to Photos.</string>
 	<key>RemoteFallbackBaseURL</key>

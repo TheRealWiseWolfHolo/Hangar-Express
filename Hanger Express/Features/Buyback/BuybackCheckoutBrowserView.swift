@@ -1,11 +1,17 @@
+import OSLog
 import SwiftUI
 import UIKit
 import WebKit
 
 struct RSICheckoutBrowserView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var cookieExportRequestID = 0
     @State private var automationLogs: [String] = []
+    @State private var paymentAppUnavailable = false
+    @State private var showBrowserConfirmation = false
+
+    private static let browserCartURL = URL(string: "https://robertsspaceindustries.com/en/pledge/cart")!
 
     let context: RSICheckoutContext
     let onCancel: ([SessionCookie]) -> Void
@@ -33,7 +39,8 @@ struct RSICheckoutBrowserView: View {
                         onCheckoutSucceeded: { cookies, confirmationURL in
                             dismiss()
                             onSucceeded(cookies, confirmationURL)
-                        }
+                        },
+                        onExternalOpenFailed: { paymentAppUnavailable = true }
                     )
                     .id(context.id)
 
@@ -62,7 +69,23 @@ struct RSICheckoutBrowserView: View {
                         cookieExportRequestID += 1
                     }
                 }
+
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Open RSI Cart in Browser", systemImage: "safari") {
+                        showBrowserConfirmation = true
+                    }
+                }
             }
+            .confirmationDialog("Open RSI Cart in Browser", isPresented: $showBrowserConfirmation, titleVisibility: .visible) {
+                Button("Open Browser") { openURL(Self.browserCartURL) }
+            } message: {
+                Text("Sign in to the same RSI account in your browser if prompted. Check your RSI orders before retrying a payment.")
+            }
+        }
+        .alert("Unable to Open Payment App", isPresented: $paymentAppUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Make sure the payment app is installed, then try again or choose another payment method.")
         }
     }
 
@@ -187,6 +210,7 @@ struct RSICheckoutWebView: UIViewRepresentable {
     let onAutomationLog: @MainActor @Sendable (String) -> Void
     let onCookiesExported: @MainActor @Sendable ([SessionCookie]) -> Void
     let onCheckoutSucceeded: @MainActor @Sendable ([SessionCookie], URL?) -> Void
+    var onExternalOpenFailed: @MainActor @Sendable () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -197,11 +221,40 @@ struct RSICheckoutWebView: UIViewRepresentable {
             automation: automation,
             onAutomationLog: onAutomationLog,
             onCookiesExported: onCookiesExported,
-            onCheckoutSucceeded: onCheckoutSucceeded
+            onCheckoutSucceeded: onCheckoutSucceeded,
+            onExternalOpenFailed: onExternalOpenFailed
         )
     }
 
-    func makeUIView(context: Context) -> WKWebView {
+    final class Container: UIView {
+        private var popupPanels: [UIStackView] = []
+
+        func contain(_ view: UIView) {
+            view.frame = bounds
+            view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(view)
+        }
+
+        func showPopup(_ popup: WKWebView, onClose: @escaping @MainActor () -> Void) {
+            let close = UIButton(type: .system)
+            close.setTitle(AppLocalizer.string("Back to Checkout"), for: .normal)
+            close.addAction(UIAction { _ in onClose() }, for: .touchUpInside)
+            close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            let panel = UIStackView(arrangedSubviews: [close, popup])
+            panel.axis = .vertical
+            panel.backgroundColor = .systemBackground
+            popupPanels.last?.accessibilityElementsHidden = true
+            popupPanels.append(panel)
+            contain(panel)
+        }
+
+        func hidePopup() {
+            popupPanels.popLast()?.removeFromSuperview()
+            popupPanels.last?.accessibilityElementsHidden = false
+        }
+    }
+
+    func makeUIView(context: Context) -> Container {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -215,12 +268,14 @@ struct RSICheckoutWebView: UIViewRepresentable {
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
 
-        context.coordinator.attach(webView)
+        let container = Container()
+        container.contain(webView)
+        context.coordinator.attach(webView, container: container)
         context.coordinator.loadInitialPage()
-        return webView
+        return container
     }
 
-    func updateUIView(_ webView: WKWebView, context: Context) {
+    func updateUIView(_ container: Container, context: Context) {
         context.coordinator.update(
             initialURL: initialURL,
             itemTitle: itemTitle,
@@ -230,23 +285,26 @@ struct RSICheckoutWebView: UIViewRepresentable {
         )
     }
 
-    static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
-        webView.configuration.userContentController.removeScriptMessageHandler(
-            forName: Coordinator.checkoutAutomationMessageName
-        )
-        coordinator.detach()
+    static func dismantleUIView(_ container: Container, coordinator: Coordinator) {
+        coordinator.detach(removeMessageHandler: true)
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         static let checkoutAutomationMessageName = "checkoutAutomationLog"
+        private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "HangarExpress", category: "Checkout")
 
         private weak var webView: WKWebView?
+        private weak var container: Container?
+        private var popupWebViews: [WKWebView] = []
+        private var initialPopupWalletLinks: [ObjectIdentifier: URL] = [:]
+        var popupWebView: WKWebView? { popupWebViews.last }
         private let checkoutID: UUID
         private(set) var documentID = UUID()
         private var isAttached = false
         private var setupTask: Task<Void, Never>?
         private var exportTask: Task<Void, Never>?
         private var automationTask: Task<Void, Never>?
+        private var externalOpenTask: Task<Void, Never>?
         private var initialURL: URL
         private var itemTitle: String
         private var cookies: [SessionCookie]
@@ -258,6 +316,9 @@ struct RSICheckoutWebView: UIViewRepresentable {
         private let onAutomationLog: @MainActor @Sendable (String) -> Void
         private let onCookiesExported: @MainActor @Sendable ([SessionCookie]) -> Void
         private let onCheckoutSucceeded: @MainActor @Sendable ([SessionCookie], URL?) -> Void
+        private let onExternalOpenFailed: @MainActor @Sendable () -> Void
+        private let openURL: @MainActor @Sendable (URL) async -> Bool
+        private let openUniversalURL: @MainActor @Sendable (URL) async -> Bool
 
         init(
             checkoutID: UUID,
@@ -267,7 +328,12 @@ struct RSICheckoutWebView: UIViewRepresentable {
             automation: RSICheckoutAutomation?,
             onAutomationLog: @escaping @MainActor @Sendable (String) -> Void,
             onCookiesExported: @escaping @MainActor @Sendable ([SessionCookie]) -> Void,
-            onCheckoutSucceeded: @escaping @MainActor @Sendable ([SessionCookie], URL?) -> Void
+            onCheckoutSucceeded: @escaping @MainActor @Sendable ([SessionCookie], URL?) -> Void,
+            onExternalOpenFailed: @escaping @MainActor @Sendable () -> Void = {},
+            openURL: @escaping @MainActor @Sendable (URL) async -> Bool = { await UIApplication.shared.open($0, options: [:]) },
+            openUniversalURL: @escaping @MainActor @Sendable (URL) async -> Bool = {
+                await UIApplication.shared.open($0, options: [.universalLinksOnly: true])
+            }
         ) {
             self.checkoutID = checkoutID
             self.initialURL = initialURL
@@ -277,23 +343,33 @@ struct RSICheckoutWebView: UIViewRepresentable {
             self.onAutomationLog = onAutomationLog
             self.onCookiesExported = onCookiesExported
             self.onCheckoutSucceeded = onCheckoutSucceeded
+            self.onExternalOpenFailed = onExternalOpenFailed
+            self.openURL = openURL
+            self.openUniversalURL = openUniversalURL
         }
 
-        func attach(_ webView: WKWebView) {
+        func attach(_ webView: WKWebView, container: Container? = nil) {
             self.webView = webView
+            self.container = container
             isAttached = true
         }
 
-        func detach() {
+        func detach(removeMessageHandler: Bool = false) {
             isAttached = false
             documentID = UUID()
             setupTask?.cancel()
             exportTask?.cancel()
             automationTask?.cancel()
+            externalOpenTask?.cancel()
+            if let firstPopup = popupWebViews.first { closePopup(firstPopup) }
+            if removeMessageHandler {
+                webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.checkoutAutomationMessageName)
+            }
             preparedScriptAuthenticationArguments = [:]
             cookies = []
             webView?.stopLoading()
             webView = nil
+            container = nil
         }
 
         func loadInitialPage() {
@@ -352,12 +428,9 @@ struct RSICheckoutWebView: UIViewRepresentable {
         ) {
             guard isAttached, message.webView === webView else { return }
             let origin = message.frameInfo.securityOrigin
-            var components = URLComponents()
-            components.scheme = origin.protocol
-            components.host = origin.host
-            if origin.port != 0 { components.port = origin.port }
+            let senderOrigin = RSICheckoutSourceOrigin.url(scheme: origin.protocol, host: origin.host, port: origin.port)
             guard let event = RSICheckoutBridgePolicy.event(body: message.body,
-                isMainFrame: message.frameInfo.isMainFrame, senderOrigin: components.url,
+                isMainFrame: message.frameInfo.isMainFrame, senderOrigin: senderOrigin,
                 frameURL: message.frameInfo.request.url, currentURL: webView?.url,
                 checkoutID: checkoutID.uuidString, documentID: documentID.uuidString) else { return }
             switch event {
@@ -367,6 +440,7 @@ struct RSICheckoutWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+            guard self.webView === webView else { return }
             documentID = UUID()
             automationTask?.cancel()
         }
@@ -378,31 +452,125 @@ struct RSICheckoutWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            switch RSICheckoutNavigationPolicy.decision(for: action.request.url, isMainFrame: true,
-                                                       isUserLink: action.navigationType == .linkActivated) {
-            case .inApp: if action.targetFrame == nil { webView.load(action.request) }
-            case .external: if let url = action.request.url { openExternalURL(url) }
-            case .cancel: break
+            let origin = sourceOrigin(for: action)
+            guard owns(webView), action.targetFrame == nil,
+                  RSICheckoutNavigationPolicy.isPaymentAppSource(origin) else { return nil }
+            switch navigationDecision(for: action, in: webView, source: origin) {
+            case .inApp:
+                guard popupWebViews.count < 2, webView === (popupWebView ?? self.webView) else {
+                    Self.logger.notice("Checkout payment window limit reached")
+                    return nil
+                }
+                let popup = WKWebView(frame: .zero, configuration: configuration)
+                popup.uiDelegate = self
+                popup.navigationDelegate = self
+                popupWebViews.append(popup)
+                if let url = action.request.url, RSICheckoutNavigationPolicy.canTryWalletUniversalLink(url,
+                    sourceOrigin: origin, httpMethod: action.request.httpMethod) {
+                    initialPopupWalletLinks[ObjectIdentifier(popup)] = url
+                }
+                self.webView?.accessibilityElementsHidden = true
+                container?.showPopup(popup) { [weak self, weak popup] in
+                    if let popup { self?.closePopup(popup) }
+                }
+                return popup
+            case .external:
+                if let url = action.request.url { openExternalURL(url) }
+            case .cancel:
+                logBlockedNavigation(to: action.request.url)
             }
             return nil
         }
 
+        func webViewDidClose(_ webView: WKWebView) {
+            closePopup(webView)
+        }
+
+        private func closePopup(_ popup: WKWebView) {
+            guard let index = popupWebViews.firstIndex(where: { $0 === popup }) else { return }
+            while popupWebViews.count > index, let closing = popupWebViews.popLast() {
+                initialPopupWalletLinks.removeValue(forKey: ObjectIdentifier(closing))
+                closing.navigationDelegate = nil
+                closing.uiDelegate = nil
+                closing.stopLoading()
+                container?.hidePopup()
+            }
+            webView?.accessibilityElementsHidden = !popupWebViews.isEmpty
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            switch RSICheckoutNavigationPolicy.decision(for: action.request.url,
-                isMainFrame: action.targetFrame?.isMainFrame != false, isUserLink: action.navigationType == .linkActivated) {
-            case .inApp: decisionHandler(.allow)
+            guard owns(webView) else { decisionHandler(.cancel); return }
+            let origin = sourceOrigin(for: action)
+            // A newly created WebKit window can have an opaque source for its first request.
+            // Keep only the exact wallet GET authorized when its opener created it.
+            let initialWalletLink = action.targetFrame?.isMainFrame == true
+                ? initialPopupWalletLinks.removeValue(forKey: ObjectIdentifier(webView)) : nil
+            switch navigationDecision(for: action, in: webView, source: origin) {
+            case .inApp:
+                guard action.targetFrame != nil, let url = action.request.url else {
+                    decisionHandler(.allow)
+                    return
+                }
+                let opensAsNewWindow = initialWalletLink == url && action.request.httpMethod == "GET"
+                guard opensAsNewWindow || RSICheckoutNavigationPolicy.canTryWalletUniversalLink(url,
+                    sourceOrigin: origin, httpMethod: action.request.httpMethod) else {
+                    decisionHandler(.allow)
+                    return
+                }
+                Task { @MainActor [weak self, weak webView] in
+                    guard let self, let webView, owns(webView) else { decisionHandler(.cancel); return }
+                    let opened = await openUniversalURL(url)
+                    decisionHandler(opened || !owns(webView) ? .cancel : .allow)
+                    if opened, opensAsNewWindow { closePopup(webView) }
+                }
             case .external:
                 decisionHandler(.cancel)
                 if let url = action.request.url { openExternalURL(url) }
-            case .cancel: decisionHandler(.cancel)
+            case .cancel:
+                if action.targetFrame?.isMainFrame != false || RSICheckoutNavigationPolicy.isPaymentAppSource(origin) {
+                    logBlockedNavigation(to: action.request.url)
+                }
+                decisionHandler(.cancel)
             }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-            decisionHandler(RSICheckoutNavigationPolicy.allowsResponse(for: response.response.url,
-                isMainFrame: response.isForMainFrame) ? .allow : .cancel)
+            let url = response.response.url
+            let allowed = (self.webView !== webView && url?.absoluteString == "about:blank")
+                || RSICheckoutNavigationPolicy.allowsResponse(for: url, isMainFrame: response.isForMainFrame)
+            guard owns(webView) else { decisionHandler(.cancel); return }
+            if !allowed { logBlockedNavigation(to: url) }
+            decisionHandler(allowed ? .allow : .cancel)
+        }
+
+        private func owns(_ view: WKWebView) -> Bool {
+            isAttached && (webView === view || popupWebViews.contains { $0 === view })
+        }
+
+        private func navigationDecision(for action: WKNavigationAction, in view: WKWebView, source: URL?)
+            -> RSICheckoutNavigationPolicy.Decision {
+            let opensTrustedWindow = action.targetFrame == nil && RSICheckoutNavigationPolicy.isPaymentAppSource(source)
+            let destination = action.request.url?.absoluteString ?? ""
+            if opensTrustedWindow && destination.isEmpty { return .inApp }
+            if destination == "about:blank", self.webView !== view || opensTrustedWindow {
+                return .inApp
+            }
+            return RSICheckoutNavigationPolicy.decision(for: action.request.url,
+                isMainFrame: action.targetFrame?.isMainFrame != false, isUserLink: action.navigationType == .linkActivated,
+                sourceOrigin: source)
+        }
+
+        private func logBlockedNavigation(to url: URL?) {
+            Self.logger.notice("Checkout navigation blocked (scheme: \(url?.scheme ?? "none", privacy: .private), host: \(url?.host ?? "none", privacy: .private))")
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
+            guard owns(webView) else { return }
+            let failure = error as NSError
+            guard failure.domain == NSURLErrorDomain, failure.code != NSURLErrorCancelled else { return }
+            Self.logger.notice("Checkout web request failed (URL error code: \(failure.code, privacy: .public))")
         }
 
         private func allCookies(from store: WKHTTPCookieStore) async -> [HTTPCookie] {
@@ -425,9 +593,21 @@ struct RSICheckoutWebView: UIViewRepresentable {
             return RSISessionCookieSet.merging(savedCookies: [], refreshedCookies: storeCookies.map(SessionCookie.init))
         }
 
+        private func sourceOrigin(for action: WKNavigationAction) -> URL? {
+            let origin = action.sourceFrame.securityOrigin
+            return RSICheckoutSourceOrigin.url(scheme: origin.protocol, host: origin.host, port: origin.port)
+        }
+
         private func openExternalURL(_ url: URL) {
-            Task { @MainActor in
-                UIApplication.shared.open(url, options: [:])
+            externalOpenTask?.cancel()
+            externalOpenTask = Task { @MainActor [weak self] in
+                guard let self, self.isAttached, !Task.isCancelled else { return }
+                let opened = await self.openURL(url)
+                guard self.isAttached, !Task.isCancelled else { return }
+                if !opened {
+                    Self.logger.notice("Checkout external handoff was unavailable")
+                    self.onExternalOpenFailed()
+                }
             }
         }
 

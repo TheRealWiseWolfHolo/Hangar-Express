@@ -75,6 +75,15 @@ nonisolated struct CCUUpgradeCatalogShip: Identifiable, Hashable, Sendable {
         .localizedLowercase
     }
 
+    func displayName(using translator: HangarItemTranslator) -> String {
+        translator.translated(name)
+    }
+
+    func searchHaystack(using translator: HangarItemTranslator) -> String {
+        translator.allShipsCatalogSearchableText(name: name, manufacturer: manufacturer,
+            priceText: displayPrice, storeAvailability: storeAvailability, inGameStatus: nil, aliases: aliases)
+    }
+
     static func makeShips(from catalog: RSIShipCatalog) -> [CCUUpgradeCatalogShip] {
         var shipsByKey: [String: CCUUpgradeCatalogShip] = [:]
 
@@ -252,9 +261,17 @@ nonisolated struct CCUUpgradeCandidate: Identifiable, Hashable, Sendable {
         currentValueUSD - effectiveCostUSD
     }
 
-    var routeValueText: String {
-        "\(sourceShip.name) -> \(targetShip.name)"
+    var path: CCUUpgradePath { CCUUpgradePath(sourceShip: sourceShip, targetShip: targetShip) }
+
+    func routeValueText(using translator: HangarItemTranslator) -> String {
+        "\(sourceShip.displayName(using: translator)) -> \(targetShip.displayName(using: translator))"
     }
+
+    func displayTitle(using translator: HangarItemTranslator) -> String {
+        let translated = translator.translated(title)
+        return translated == title ? translator.replacingProtectedTerms(in: title) : translated
+    }
+
 }
 
 nonisolated struct CCUUpgradePaymentRequirement: Hashable, Sendable {
@@ -264,7 +281,7 @@ nonisolated struct CCUUpgradePaymentRequirement: Hashable, Sendable {
     let newMoneyUSD: Decimal
 }
 
-private nonisolated struct CCUUpgradeStorePath: Hashable, Sendable {
+nonisolated struct CCUUpgradePath: Hashable, Sendable {
     let sourceKey: String
     let targetKey: String
 
@@ -318,7 +335,7 @@ nonisolated enum CCUUpgradePlanner {
         catalogShips: [CCUUpgradeCatalogShip],
         storeUpgradeOffers: [RSIShipCatalog.StoreUpgradeOffer] = [],
         selectedSourceMeltValueUSD: Decimal? = nil,
-        excludedCandidateIDs: Set<String> = []
+        excludedPaths: Set<CCUUpgradePath> = []
     ) -> CCUUpgradeRoute? {
         let performanceInterval = PerformanceTrace.begin("CCURoute")
         defer { PerformanceTrace.end("CCURoute", performanceInterval) }
@@ -357,7 +374,7 @@ nonisolated enum CCUUpgradePlanner {
             shipIndex: shipIndex,
             storeUpgradeOffers: storeUpgradeOffers
         )
-            .filter { !excludedCandidateIDs.contains($0.id) }
+            .filter { !excludedPaths.contains($0.path) }
             .filter { candidate in
                 candidate.sourceShip.msrpUSD.isGreaterThanOrEqual(to: sourceShip.msrpUSD)
                     && candidate.targetShip.msrpUSD.isLessThanOrEqual(to: destinationShip.msrpUSD)
@@ -460,7 +477,7 @@ nonisolated enum CCUUpgradePlanner {
             storeUpgradeOffers: storeUpgradeOffers
         )
         let storeWarbondPaths = Set(storeWarbondCandidates.map { candidate in
-            CCUUpgradeStorePath(
+            CCUUpgradePath(
                 sourceShip: candidate.sourceShip,
                 targetShip: candidate.targetShip
             )
@@ -632,7 +649,7 @@ nonisolated enum CCUUpgradePlanner {
 
     private static func storeCandidates(
         shipIndex: CCUUpgradeShipIndex,
-        excludingStoreWarbondPaths storeWarbondPaths: Set<CCUUpgradeStorePath> = []
+        excludingStoreWarbondPaths storeWarbondPaths: Set<CCUUpgradePath> = []
     ) -> [CCUUpgradeCandidate] {
         let ships = shipIndex.ships
         var candidates: [CCUUpgradeCandidate] = []
@@ -641,7 +658,7 @@ nonisolated enum CCUUpgradePlanner {
         for sourceShip in ships {
             for targetShip in ships where sourceShip.msrpUSD.isLessThan(targetShip.msrpUSD) {
                 guard !storeWarbondPaths.contains(
-                    CCUUpgradeStorePath(sourceShip: sourceShip, targetShip: targetShip)
+                    CCUUpgradePath(sourceShip: sourceShip, targetShip: targetShip)
                 ) else {
                     continue
                 }

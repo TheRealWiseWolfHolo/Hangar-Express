@@ -88,8 +88,7 @@ These terms may be updated when Hangar Express changes its features, subscriptio
 
 ## Contact
 
-For private app questions, use **Account → Tools → Feedback** or
-**Settings → Help & Feedback**. For public issues, use the
+For private app questions, use **Settings → Help & Feedback**. For public issues, use the
 [GitHub issue tracker](https://github.com/TheRealWiseWolfHolo/Hangar-Express/issues).
 
 Do not post passwords, cookies, payment information, or other sensitive personal information in public GitHub issues.

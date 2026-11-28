@@ -288,18 +288,57 @@ struct Hanger_ExpressTests {
 
     @Test func profileHandleResolverRejectsLoginIdentifiersAndUsesCitizenHandle() {
         let resolvedHandle = RSIProfileHandleResolver.resolve(
-            from: ["liuchen2004@outlook.com", "  Wise-Wolf-Holo  ", "Fallback"]
+            from: ["pilot@example.invalid", "  Example-Pilot  ", "Fallback"]
         )
 
-        #expect(resolvedHandle == "Wise-Wolf-Holo")
+        #expect(resolvedHandle == "Example-Pilot")
         #expect(RSIProfileHandleResolver.normalizedHandle("RSI Account") == nil)
         #expect(RSIProfileHandleResolver.normalizedHandle("not a handle") == nil)
+    }
+
+    @Test func profileHeaderUsesSavedCitizenHandleInsteadOfLoginEmail() {
+        let session = UserSession(handle: "PublicPilot", displayName: "pilot@example.invalid", email: "pilot@example.invalid",
+            authMode: .rsiNativeLogin, notes: "Fixture", credentials: nil, cookies: [], createdAt: .now)
+        #expect(RSIProfileHandleResolver.profileHandle(snapshotHandle: "pilot@example.invalid", session: session) == "PublicPilot")
+        #expect(RSIProfileHandleResolver.profileHandle(snapshotHandle: "RefreshedPilot", session: session) == "RefreshedPilot")
+        let unresolved = session.updatingProfile(handle: "pilot@example.invalid", displayName: "pilot@example.invalid", avatarURL: nil)
+        #expect(RSIProfileHandleResolver.profileHandle(snapshotHandle: nil, session: unresolved) == nil)
+    }
+
+    @Test func accountRefreshRepairsEmailDisplayNameEvenWhenHandleAlreadyMatches() async throws {
+        let session = UserSession(handle: "PublicPilot", displayName: "pilot@example.invalid", email: "pilot@example.invalid",
+            authMode: .rsiNativeLogin, notes: "Fixture", credentials: AccountCredentials(loginIdentifier: "pilot@example.invalid", password: "fixture"),
+            cookies: [], createdAt: Date(timeIntervalSince1970: 1))
+        let base = PreviewHangarRepository.sampleSnapshot
+        let snapshot = base.updatingAccount(accountHandle: "PublicPilot", accountDisplayName: "Sample Pilot", avatarURL: base.avatarURL,
+            primaryOrganization: base.primaryOrganization, didRefreshPrimaryOrganization: base.didRefreshPrimaryOrganization, storeCreditUSD: base.storeCreditUSD,
+            totalSpendUSD: base.totalSpendUSD, referralStats: base.referralStats)
+        let store = FakeSessionStore(storedSnapshot: .init(activeSession: session, savedSessions: [session]))
+        let repository = FakeHangarRepository(snapshot: snapshot, hangarSnapshot: snapshot, buybackSnapshot: snapshot, accountSnapshot: snapshot)
+        let model = AppModel(environment: makeTestAppEnvironment(sessionStore: store,
+            snapshotStore: FakeSnapshotStore(snapshot: snapshot), hangarRepository: repository))
+        model.session = session
+        model.savedSessions = [session]
+        model.loadState = .loaded(snapshot)
+        let generation = model.accountContextGeneration
+        await model.refresh(scope: .account)
+        await model.waitForAccountOperationJobs()
+        let updated = try #require(model.session)
+        #expect(updated.displayName == "Sample Pilot")
+        #expect(updated.handle == "PublicPilot")
+        #expect(updated.id == session.id)
+        #expect(updated.accountKey == session.accountKey)
+        #expect(updated.credentials == session.credentials)
+        #expect(updated.email == session.email)
+        #expect(model.accountContextGeneration == generation)
+        #expect(await store.loadSnapshot().activeSession?.displayName == "Sample Pilot")
     }
 
     @Test func unavailableProfileRefreshPreservesKnownOrganizationAndHandle() throws {
         let knownOrganization = AccountOrganization(name: "Skewers Gentlemen's Club", rank: "President")
         let previousSnapshot = PreviewHangarRepository.sampleSnapshot.updatingAccount(
-            accountHandle: "Wise-Wolf-Holo",
+            accountHandle: "Example-Pilot",
+            accountDisplayName: "Sample Pilot",
             avatarURL: nil,
             primaryOrganization: knownOrganization,
             didRefreshPrimaryOrganization: true,
@@ -308,7 +347,7 @@ struct Hanger_ExpressTests {
             referralStats: .unavailable
         )
         let failedRefresh = PreviewHangarRepository.sampleSnapshot.updatingAccount(
-            accountHandle: "liuchen2004@outlook.com",
+            accountHandle: "pilot@example.invalid",
             avatarURL: nil,
             primaryOrganization: nil,
             didRefreshPrimaryOrganization: false,
@@ -319,11 +358,14 @@ struct Hanger_ExpressTests {
 
         let mergedSnapshot = failedRefresh.preservingUnavailableProfile(from: previousSnapshot)
 
-        #expect(mergedSnapshot.accountHandle == "Wise-Wolf-Holo")
+        #expect(mergedSnapshot.accountHandle == "Example-Pilot")
+        #expect(mergedSnapshot.accountDisplayName == "Sample Pilot")
         #expect(mergedSnapshot.primaryOrganization == knownOrganization)
         #expect(mergedSnapshot.didRefreshPrimaryOrganization)
         #expect(mergedSnapshot.storeCreditUSD == 125)
         #expect(mergedSnapshot.totalSpendUSD == 225)
+        let persisted = try JSONEncoder().encode(mergedSnapshot)
+        #expect(try JSONDecoder().decode(HangarSnapshot.self, from: persisted).accountDisplayName == "Sample Pilot")
     }
 
     @Test func legacySessionsDecodeWithFullAccess() throws {
@@ -936,7 +978,7 @@ struct Hanger_ExpressTests {
         #expect(route.totalEffectiveCostUSD == 100)
     }
 
-    @Test func ccuPlannerRecalculatesWithoutExcludedCCU() throws {
+    @Test func ccuPlannerExcludesTheWholeShipPairAndRestoresIt() throws {
         let catalogShips = CCUUpgradeCatalogShip.makeShips(from: makeCCUTestCatalog())
         let snapshot = makeCCUTestSnapshot(
             packages: [
@@ -967,18 +1009,72 @@ struct Hanger_ExpressTests {
             snapshot: snapshot,
             catalogShips: catalogShips
         ))
-        let excludedID = try #require(originalRoute.steps.first?.id)
+        let excludedPath = try #require(originalRoute.steps.first?.path)
 
-        let recalculatedRoute = try #require(CCUUpgradePlanner.bestRoute(
-            from: source,
-            to: destination,
-            snapshot: snapshot,
-            catalogShips: catalogShips,
-            excludedCandidateIDs: [excludedID]
-        ))
+        let recalculatedRoute = CCUUpgradePlanner.bestRoute(
+            from: source, to: destination, snapshot: snapshot, catalogShips: catalogShips,
+            excludedPaths: [excludedPath])
+        #expect(recalculatedRoute == nil)
+        #expect(CCUUpgradePlanner.bestRoute(from: source, to: destination, snapshot: snapshot,
+            catalogShips: catalogShips) == originalRoute)
+    }
 
-        #expect(recalculatedRoute.steps.first?.title == "300i to Cutlass Black Alternate Upgrade")
-        #expect(recalculatedRoute.steps.first?.effectiveCostUSD == 30)
+    @Test func ccuPlannerExcludesTenCopiesAcrossPricesAndKindsWithoutExcludingOtherPairs() throws {
+        let ships = CCUUpgradeCatalogShip.makeShips(from: makeCCUTestCatalog())
+        let copies = (0..<10).map { index in
+            makeCCUTestUpgradePackage(id: 100 + index, title: "300i to Cutlass Black Upgrade",
+                source: "300i", target: "Cutlass Black", currentValueUSD: 50,
+                meltValueUSD: [Decimal(10), 20, 50, 60][index % 4])
+        }
+        let other = makeCCUTestUpgradePackage(id: 999, title: "Cutlass Black to Zeus Mk II MR Upgrade",
+            source: "Cutlass Black", target: "Zeus Mk II MR", currentValueUSD: 80, meltValueUSD: 1)
+        let snapshot = makeCCUTestSnapshot(packages: copies + [other], buyback: [])
+        let source = try #require(ships.first { $0.name == "Aurora MR" })
+        let target = try #require(ships.first { $0.name == "Zeus Mk II MR" })
+        let original = try #require(CCUUpgradePlanner.bestRoute(from: source, to: target, snapshot: snapshot, catalogShips: ships))
+        let excluded = try #require(original.steps.first { $0.sourceShip.name == "300i" }).path
+        let revised = try #require(CCUUpgradePlanner.bestRoute(from: source, to: target, snapshot: snapshot,
+            catalogShips: ships, excludedPaths: [excluded]))
+        #expect(!revised.steps.contains { $0.path == excluded })
+        #expect(revised.steps.contains { $0.referenceID == "#999" })
+        #expect(revised.totalEffectiveCostUSD == 111)
+        #expect(CCUUpgradePlanner.bestRoute(from: source, to: target, snapshot: snapshot, catalogShips: ships) == original)
+    }
+
+    @Test func ccuPlannerExcludesDuplicateBuybacksAndSamePairStoreFallback() throws {
+        let ships = CCUUpgradeCatalogShip.makeShips(from: makeCCUTestCatalog())
+        let buybacks = (0..<10).map { index in
+            BuybackPledge(id: 200 + index, title: "Cutlass Black to Zeus Mk II MR Upgrade",
+                recoveredValueUSD: 80, addedToBuybackAt: .distantPast, notes: "Ship Upgrade")
+        }
+        let snapshot = makeCCUTestSnapshot(packages: [], buyback: buybacks)
+        let source = try #require(ships.first { $0.name == "Cutlass Black" })
+        let target = try #require(ships.first { $0.name == "Zeus Mk II MR" })
+        let original = try #require(CCUUpgradePlanner.bestRoute(from: source, to: target, snapshot: snapshot, catalogShips: ships))
+        let path = try #require(original.steps.first).path
+        #expect(CCUUpgradePlanner.bestRoute(from: source, to: target, snapshot: snapshot, catalogShips: ships,
+            excludedPaths: [path]) == nil)
+    }
+
+    @Test func ccuShipNamesRoutesTitlesAndSearchUseSelectedLanguageWithoutChangingIdentity() throws {
+        let dictionary = try HangarItemTranslationDictionary(locale: "zh-Hans", version: 1, generatedAt: nil, entries: [
+            .init(source: "300i", translation: "三百i", kind: "ship", aliases: []),
+            .init(source: "Cutlass Black", translation: "弯刀黑", kind: "ship", aliases: [])])
+        let cn = HangarItemTranslator(language: .simplifiedChinese, dictionary: dictionary)
+        let ships = CCUUpgradeCatalogShip.makeShips(from: makeCCUTestCatalog())
+        let source = try #require(ships.first { $0.name == "300i" })
+        let target = try #require(ships.first { $0.name == "Cutlass Black" })
+        let candidate = CCUUpgradeCandidate(id: "fixture", sourceShip: source, targetShip: target,
+            title: "300i to Cutlass Black Upgrade", kind: .hangarWarbond, currentValueUSD: 50,
+            effectiveCostUSD: 10, newPurchaseCostUSD: 0, referenceID: nil)
+        #expect(source.displayName(using: cn) == "三百i")
+        #expect(target.searchHaystack(using: cn).contains("弯刀黑"))
+        #expect(target.searchHaystack(using: cn).contains("cutlass black"))
+        #expect(candidate.routeValueText(using: cn) == "三百i -> 弯刀黑")
+        #expect(candidate.displayTitle(using: cn).contains("弯刀黑"))
+        #expect(candidate.routeValueText(using: .original) == "300i -> Cutlass Black")
+        #expect(candidate.sourceShip.key == source.key && candidate.sourceShip.name == "300i")
+        #expect(ships.first { $0.name == "Aurora MR" }?.displayName(using: cn) == "Aurora MR")
     }
 
     @Test func fileSnapshotStorePersistsSnapshotsByAccountKey() async throws {
@@ -6196,7 +6292,8 @@ struct Hanger_ExpressTests {
         }
 
         #expect(restoredSnapshot?.replacingSections(cachedSnapshot.sections) == cachedSnapshot)
-        #expect(restoredSnapshot?.sections.failedSections.count == 4)
+        #expect(Set(restoredSnapshot?.sections.failedSections ?? []) == Set([.hangar, .buyback, .account]))
+        #expect(restoredSnapshot?.sections.hangarLog == cachedSnapshot.sections.hangarLog)
         #expect(stillLoaded)
         #expect(refreshErrorMessage == "Unable to refresh the full account snapshot. RSI refresh timed out.")
     }

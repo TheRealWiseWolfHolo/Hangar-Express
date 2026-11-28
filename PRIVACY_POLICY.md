@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective date: November 5, 2026
+Effective date: November 9, 2026
 
 Hangar Express is an unofficial Star Citizen companion. This policy explains what
 the app handles, where data goes, and what you can choose to share.
@@ -16,6 +16,16 @@ Saved RSI credentials and reusable cookies use the iOS Keychain. Read-only sign-
 uses the RSI browser without saving a native password. Snapshots, preferences, and
 caches stay in the app container. These support sign-in, offline browsing, refresh,
 and account actions you request.
+
+Account snapshots and their recovery copies use iOS file protection and are
+excluded from device backups. They cannot be restored from that backup; refresh
+RSI data after restoring a device. Recovery copies are limited to two and 64 MiB
+per account. Downloaded feeds and pictures have size and cache limits.
+
+Inactive app windows hide account details in previews. Optional App Lock in
+Settings uses Face ID, Touch ID, or your device passcode. Apple performs this
+verification; the app receives the result, not your biometric data or passcode.
+App Lock starts off. It does not cancel account operations already submitted.
 
 The app does not automatically send your RSI password, cookies, full hangar,
 purchase history, or saved account snapshot to the developer.
@@ -39,8 +49,8 @@ cookie, and redirect checks are described in [App security](docs/SECURITY.md).
 
 ## Optional email feedback
 
-Feedback is available in **Account → Tools** and **Settings → Help & Feedback**.
-The form shows the recipient. Your message and subject are user-entered. App/device
+Feedback is available in **Settings → Help & Feedback**.
+Your message and subject are user-entered. App/device
 details and diagnostic logs start off; screenshots are included only if selected.
 You can preview the body, full log, and processed pictures before continuing.
 
@@ -56,7 +66,7 @@ and respond to your request. There is no separate feedback upload service or
 in-app support inbox.
 
 If Apple Mail is unavailable, the share sheet offers the message and selected
-attachments. Enter the recipient shown in the app and check the final email.
+attachments. Enter the recipient shown in the fallback prompt and check the final email.
 Temporary share files are protected, excluded from backup, and cleaned up on
 dismissal. Copies you save or send through another app follow that app/provider's
 storage policies. Closing the feedback form discards its in-memory draft.

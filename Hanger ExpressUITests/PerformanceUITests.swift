@@ -1,4 +1,5 @@
 import XCTest
+import Vision
 
 final class PerformanceUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -102,6 +103,51 @@ final class PerformanceUITests: XCTestCase {
         }
     }
     @MainActor
+    func testBuybackOpensDetailsBeforeCheckout() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Buy Back"].firstMatch.tap()
+        let checkout = app.buttons["Continue to Checkout"]
+        XCTAssertFalse(checkout.exists)
+        let item = app.descendants(matching: .any)["buyback.item"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        XCTAssertTrue(app.navigationBars["Buy Back Details"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Buy Back Price"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["From Ship"].exists)
+        XCTAssertTrue(app.staticTexts["To Ship"].exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "USD", "60.00")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Contents"].exists)
+        XCTAssertTrue(checkout.isEnabled)
+        captureReview(app, "Buy Back details")
+        checkout.tap()
+        XCTAssertTrue(app.buttons["Open Browser"].waitForExistence(timeout: 10))
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.navigationBars["Buy Back Details"].exists)
+    }
+
+    @MainActor
+    func testBuybackCentersLoadingAndLabelsUnconfirmedPrice() {
+        let app = application()
+        app.launchEnvironment["HANGAR_BUYBACK_ESTIMATE_FIXTURE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Buy Back"].firstMatch.tap()
+        let item = app.descendants(matching: .any)["buyback.item"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        let loading = app.descendants(matching: .any)["buyback.details.loading"].firstMatch
+        XCTAssertTrue(loading.waitForExistence(timeout: 4))
+        XCTAssertEqual(loading.frame.midX, app.frame.midX, accuracy: 2)
+        captureReview(app, "Centered Buy Back loading")
+        XCTAssertTrue(app.staticTexts["Catalog estimate"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Price unavailable"].exists)
+        XCTAssertTrue(app.staticTexts["Confirm the final price at RSI checkout."].exists)
+        captureReview(app, "Buy Back catalog estimate")
+    }
+
+    @MainActor
     func testBulkSearchKeepsTypedQueryAfterKeyboardDismissal() {
         let app = application()
         app.launch()
@@ -155,6 +201,23 @@ final class PerformanceUITests: XCTestCase {
     }
 
     @MainActor
+    func testHangarLogRefreshesOnEveryOpenWithSavedEntries() {
+        let app = application()
+        app.launchEnvironment["HANGAR_LOG_OPEN_FIXTURE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        let log = app.buttons["Log"].firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 10))
+        log.tap()
+        XCTAssertTrue(app.staticTexts["Log opened 1"].waitForExistence(timeout: 10))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(log.waitForExistence(timeout: 10))
+        log.tap()
+        XCTAssertTrue(app.staticTexts["Log opened 2"].waitForExistence(timeout: 10))
+        captureReview(app, "Hangar Log refreshes again when reopened with saved entries")
+    }
+
+    @MainActor
     func testGameAccessTilesShowMatchingPackagesAndEmptyState() {
         let app = application()
         app.launch()
@@ -185,58 +248,726 @@ final class PerformanceUITests: XCTestCase {
 
     @MainActor
     func testCCUCalculatorShowsSimpleRouteAndStepActions() {
+        verifyCCUCalculator(chinese: false)
+    }
+
+    @MainActor
+    func testCCUCalculatorChineseNamesAndGroupedExclusions() {
+        verifyCCUCalculator(chinese: true)
+    }
+
+    @MainActor
+    private func verifyCCUCalculator(chinese: Bool) {
         let app = application()
         app.launchEnvironment["HANGAR_CCU_UI_FIXTURE"] = "1"
+        if chinese { app.launchEnvironment["HANGAR_CCU_UI_CHINESE"] = "1" }
         app.launch()
+        defer { app.terminate() }
         assertOfflineFixture(app)
-
-        app.buttons["Account"].firstMatch.tap()
-        let calculator = app.buttons["CCU Calculator"].firstMatch
-        for _ in 0..<4 where !calculator.exists {
-            app.scrollViews.firstMatch.swipeUp()
+        func text(_ english: String, _ cn: String) -> String { chinese ? cn : english }
+        func reveal(_ element: XCUIElement, up: Bool = true) {
+            for _ in 0..<7 {
+                if element.exists && element.isHittable { return }
+                if up { app.swipeUp() } else { app.swipeDown() }
+            }
         }
+        app.buttons[text("Account", "账户")].firstMatch.tap()
+        let calculator = app.buttons[text("CCU Calculator", "CCU计算器")].firstMatch
+        reveal(calculator)
         XCTAssertTrue(calculator.waitForExistence(timeout: 10))
         calculator.tap()
-        XCTAssertTrue(app.staticTexts["Select Ships"].firstMatch.waitForExistence(timeout: 15))
-
-        app.staticTexts["Choose source"].firstMatch.tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Aurora MR")).firstMatch.tap()
-        app.staticTexts["Choose destination"].firstMatch.tap()
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Zeus Mk II MR")).firstMatch.tap()
-
-        XCTAssertTrue(app.staticTexts["Best CCU Chain"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Total Savings"].firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["New Money"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["ccu.source"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["ccu.source"].isEnabled)
+        app.buttons["ccu.source"].tap()
+        let sourceName = text("Aurora MR", "极光 MR")
+        let targetName = text("Zeus Mk II MR", "宙斯 Mk II MR")
+        let sourceOption = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", sourceName)).firstMatch
+        XCTAssertTrue(sourceOption.waitForExistence(timeout: 5))
+        sourceOption.tap()
+        XCTAssertTrue(app.buttons["ccu.source"].label.contains(sourceName))
+        app.buttons["ccu.destination"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text("Cutlass Black", "弯刀黑"))).firstMatch.waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", targetName)).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[text("Best CCU Chain", "最佳 CCU 链")].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts[text("Total Savings", "总节省")].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts[text("New Money", "新资金")].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Source MSRP"].firstMatch.exists)
         let summary = XCTAttachment(screenshot: app.screenshot())
-        summary.name = "CCU calculator compact route"
+        summary.name = chinese ? "CCU Chinese compact route" : "CCU calculator compact route"
         summary.lifetime = .keepAlways
         add(summary)
-
-        app.buttons["Cost details"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Destination MSRP"].firstMatch.waitForExistence(timeout: 5))
-        let firstStep = app.buttons.matching(NSPredicate(
-            format: "label CONTAINS %@", "Aurora MR -> Cutlass Black"
-        )).firstMatch
-        for _ in 0..<3 where !firstStep.exists {
-            app.swipeUp()
-        }
+        app.buttons[text("Cost details", "费用明细")].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[text("Destination MSRP", "目标舰船 MSRP")].firstMatch.waitForExistence(timeout: 5))
+        let pair = text("Aurora MR -> Cutlass Black", "极光 MR -> 弯刀黑")
+        let firstStep = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", pair)).firstMatch
+        reveal(firstStep)
         XCTAssertTrue(firstStep.waitForExistence(timeout: 5))
         firstStep.tap()
-        let exclude = app.buttons["Exclude"].firstMatch
-        XCTAssertTrue(exclude.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", sourceName, text("Cutlass Black", "弯刀黑"), "Upgrade")).firstMatch.exists)
+        let exclude = app.buttons[text("Exclude", "排除此 CCU")].firstMatch
+        reveal(exclude)
+        exclude.tap()
+        let excludedHeader = app.staticTexts[text("Excluded CCUs", "已排除的 CCU")].firstMatch
+        reveal(excludedHeader)
+        XCTAssertTrue(excludedHeader.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", pair)).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts[pair].firstMatch.exists)
+        let excluded = XCTAttachment(screenshot: app.screenshot())
+        excluded.name = chinese ? "CCU Chinese grouped exclusion" : "CCU English grouped exclusion"
+        excluded.lifetime = .keepAlways
+        add(excluded)
+        let restore = app.buttons[text("Restore", "恢复")].firstMatch
+        reveal(restore)
+        restore.tap()
+        reveal(firstStep, up: false)
+        XCTAssertTrue(firstStep.waitForExistence(timeout: 10))
+        XCTAssertFalse(excludedHeader.exists)
+        let restored = XCTAttachment(screenshot: app.screenshot())
+        restored.name = chinese ? "CCU Chinese names and restored copies" : "CCU English restored copies"
+        restored.lifetime = .keepAlways
+        add(restored)
+    }
+
+    @MainActor
+    private func captureReview(_ app: XCUIApplication, _ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name; image.lifetime = .keepAlways; add(image)
+    }
+
+    @MainActor
+    func testInterfaceReviewAuthentication() {
+        let app = application()
+        app.launchEnvironment["HANGAR_UI_COPY_AUTH"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        XCTAssertTrue(app.textFields["RSI Email or Login ID"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Log In"].exists)
+        captureReview(app, "Sign in compact header and fields")
+        let advanced = app.buttons["Advanced"].firstMatch
+        for _ in 0..<6 { if advanced.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(advanced.isHittable)
+        advanced.tap()
+        XCTAssertTrue(app.buttons["Remove Saved Keychain Content"].waitForExistence(timeout: 5))
+        captureReview(app, "Sign in advanced controls")
+    }
+
+    @MainActor
+    func testInterfaceReviewTranslationChoices() {
+        let app = application()
+        app.launchEnvironment["HANGAR_UI_COPY_TRANSLATION"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        XCTAssertTrue(app.buttons["Use Cloud"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Use Local"].exists)
+        captureReview(app, "Translation choices and upload disclosure")
+    }
+
+    @MainActor
+    func testInterfaceReviewAccountTools() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        let background = app.buttons["Change profile background"]
+        XCTAssertTrue(background.waitForExistence(timeout: 10))
+        background.tap()
+        XCTAssertTrue(app.navigationBars["Choose Background"].waitForExistence(timeout: 10))
+        captureReview(app, "Profile background choices")
+        app.buttons["Done"].firstMatch.tap()
+        for (tool, title) in [("Character Repair", "Character Repair"), ("Logged in Device Management", "Logged In Devices")] {
+            let entry = app.buttons[tool].firstMatch
+            for _ in 0..<7 { if entry.exists && entry.isHittable { break }; app.swipeUp() }
+            XCTAssertTrue(entry.isHittable)
+            entry.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+            captureReview(app, "Account tool \(title)")
+            app.buttons["Done"].firstMatch.tap()
+        }
+    }
+
+    @MainActor
+    func testInterfaceReviewInventory() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        for tab in ["Hangar", "Fleet", "Buy Back", "Account"] {
+            app.buttons[tab].firstMatch.tap()
+            captureReview(app, "Inventory tab \(tab)")
+        }
+        app.buttons["Hangar"].firstMatch.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Benchmark")).firstMatch
+        if item.waitForExistence(timeout: 10) {
+            item.tap()
+            captureReview(app, "Hangar package details")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        app.buttons["Log"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Hangar Log"].waitForExistence(timeout: 10))
+        captureReview(app, "Hangar Log filters and entries")
         app.swipeUp()
-        for _ in 0..<3 where !exclude.isHittable {
+        captureReview(app, "Hangar Log access limit")
+    }
+
+    @MainActor
+    func testInterfaceReviewPlans() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.plans"].tap()
+        XCTAssertTrue(app.navigationBars["Hangar Express Early Access"].waitForExistence(timeout: 10))
+        captureReview(app, "Early Access concise support and Labs notice")
+        for index in 0..<4 {
+            app.swipeUp()
+            captureReview(app, "Early Access section \(index + 1)")
+        }
+        XCTAssertTrue(app.buttons["Restore Access"].exists)
+    }
+
+    @MainActor
+    func testLocalTranslationModelDownloads() {
+        verifyTranslationModelDownloads(scenario: "ready")
+    }
+
+    @MainActor
+    func testLocalTranslationModelDownloadFailure() {
+        verifyTranslationModelDownloads(scenario: "failed")
+    }
+
+    @MainActor
+    func testLocalTranslationModelUnavailable() {
+        verifyTranslationModelDownloads(scenario: "unavailable")
+    }
+
+    @MainActor
+    func testLocalTranslationModelRemovalOnCheck() { verifyRemovedTranslationModel(background: false) }
+
+    @MainActor
+    func testLocalTranslationModelRemovalOnReturn() { verifyRemovedTranslationModel(background: true) }
+
+    @MainActor
+    private func verifyRemovedTranslationModel(background: Bool) {
+        let app = application()
+        app.launchEnvironment["HANGAR_TRANSLATION_MODEL_UI_FIXTURE"] = "removed"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["账户"].firstMatch.tap()
+        app.buttons["打开设置"].tap()
+        app.buttons["settings.translationModels"].tap()
+        XCTAssertTrue(app.staticTexts["可离线使用"].waitForExistence(timeout: 10))
+        if background {
+            XCUIDevice.shared.press(.home)
+            app.activate()
+        } else {
+            app.buttons["translationModel.check"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["未下载"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["可离线使用"].exists)
+        XCTAssertTrue(app.buttons["translationModel.download"].isEnabled)
+        captureReview(app, "Removed translation model — \(background ? "return" : "manual check")")
+    }
+
+    @MainActor
+    private func verifyTranslationModelDownloads(scenario: String) {
+        let app = application()
+        app.launchEnvironment["HANGAR_TRANSLATION_MODEL_UI_FIXTURE"] = scenario
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["账户"].firstMatch.tap()
+        app.buttons["打开设置"].tap()
+        let entry = app.buttons["settings.translationModels"]
+        for _ in 0..<3 { if entry.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        let status = app.staticTexts["translationModel.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        if scenario == "unavailable" {
+            XCTAssertEqual(status.label, "此设备不支持")
+            XCTAssertFalse(app.buttons["translationModel.download"].exists)
+        } else {
+            XCTAssertEqual(status.label, "未下载")
+            app.buttons["translationModel.download"].tap()
+            if scenario == "failed" {
+                XCTAssertTrue(app.staticTexts["模型下载未完成，请重试。"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["translationModel.download"].isEnabled)
+                XCTAssertEqual(status.label, "未下载")
+            } else {
+                XCTAssertTrue(app.staticTexts["可离线使用"].waitForExistence(timeout: 5))
+                XCTAssertFalse(app.buttons["translationModel.download"].exists)
+            }
+        }
+        app.buttons["translationModel.check"].tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        captureReview(app, "Local translation model — \(scenario)")
+    }
+
+    @MainActor
+    func testAccountHeaderShowsDashboardNameAndOrganization() {
+        let app = application()
+        app.launchEnvironment["HANGAR_PROFILE_HANDLE_UI_FIXTURE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        let name = app.staticTexts["account.profile.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertEqual(name.label, "Sample Pilot")
+        XCTAssertTrue(app.staticTexts["Explorer's Club"].exists)
+        XCTAssertFalse(app.staticTexts["pilot@example.invalid"].exists)
+        captureReview(app, "Account dashboard name and organization")
+    }
+
+    @MainActor
+    func testInterfaceReviewSettings() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        XCTAssertTrue(app.buttons["settings.plans"].waitForExistence(timeout: 10))
+        captureReview(app, "Settings top")
+        app.buttons["settings.privacy"].tap()
+        let enabled = app.switches["privacy.enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "0")
+        captureReview(app, "Compact privacy settings")
+        app.navigationBars["Privacy & Security"].buttons.firstMatch.tap()
+        for index in 0..<5 {
+            app.swipeUp()
+            captureReview(app, "Settings section \(index + 1)")
+        }
+        let feedback = app.buttons["Feedback"].firstMatch
+        for _ in 0..<7 { if feedback.isHittable { break }; app.swipeDown() }
+        XCTAssertTrue(feedback.isHittable)
+        feedback.tap()
+        XCTAssertTrue(app.textViews["feedback.message"].waitForExistence(timeout: 5))
+        captureReview(app, "Feedback optional-data controls")
+        app.navigationBars.buttons["Cancel"].tap()
+    }
+
+    @MainActor
+    func testAppPrivacyLockAndSettings() throws {
+        let app = application()
+        app.launchEnvironment["HANGAR_PRIVACY_UI_FIXTURE"] = "1"
+        app.launch()
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        let privacy = app.buttons["settings.privacy"].firstMatch
+        for _ in 0..<12 {
+            if privacy.exists && privacy.isHittable { break }
             app.swipeUp()
         }
-        XCTAssertTrue(exclude.isHittable)
-        let expanded = XCTAttachment(screenshot: app.screenshot())
-        expanded.name = "CCU calculator expanded step"
-        expanded.lifetime = .keepAlways
-        add(expanded)
-        exclude.tap()
-        XCTAssertTrue(app.staticTexts["Excluded CCUs"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Restore"].firstMatch.exists)
+        XCTAssertTrue(privacy.waitForExistence(timeout: 5))
+        privacy.tap()
+        let enabled = app.switches["privacy.enabled"].firstMatch
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "0")
+        XCTAssertFalse(app.staticTexts["App Previews"].exists)
+        // Explicit offline-only authenticator: first attempt cancels.
+        enabled.tap()
+        XCTAssertTrue(NSPredicate(format: "value == '0'").evaluate(with: enabled)
+            || XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: enabled)], timeout: 5) == .completed)
+        enabled.tap()
+        let on = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: enabled)
+        wait(for: [on], timeout: 5)
+        XCTAssertTrue(app.buttons["privacy.lockNow"].waitForExistence(timeout: 5))
+        app.buttons["privacy.lockNow"].tap()
+        let unlock = app.buttons["privacy.unlock"]
+        // The first automatic attempt cancels in this explicit offline fixture.
+        // A recovery button appears without an initial unlock tap.
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        XCTAssertEqual(unlock.label, "Try Again")
+        XCTAssertFalse(enabled.isHittable)
+        let cover = XCTAttachment(screenshot: app.screenshot())
+        cover.name = "Privacy cover above Settings sheet"
+        cover.lifetime = .keepAlways
+        add(cover)
+        XCTAssertTrue(app.staticTexts["privacy.locked"].exists)
+        unlock.tap()
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertTrue(enabled.isHittable)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        // Subsequent fixture authentication succeeds automatically on return.
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertFalse(unlock.exists)
+        XCTAssertEqual(enabled.value as? String, "1")
+        let settings = XCTAttachment(screenshot: app.screenshot())
+        settings.name = "App Lock settings preserved after return"
+        settings.lifetime = .keepAlways
+        add(settings)
+        app.navigationBars["Privacy & Security"].buttons.firstMatch.tap()
+        let feedback = app.buttons["Feedback"].firstMatch
+        for _ in 0..<12 {
+            if feedback.exists && feedback.isHittable { break }
+            app.swipeUp()
+        }
+        feedback.tap()
+        let draft = app.textViews["feedback.message"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        draft.tap(); draft.typeText("Keep this unsent draft.")
+        app.buttons["Hide Keyboard"].tap()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertFalse(unlock.exists)
+        XCTAssertEqual(draft.value as? String, "Keep this unsent draft.")
+        let retained = XCTAttachment(screenshot: app.screenshot())
+        retained.name = "Unsent feedback draft retained after App Lock"
+        retained.lifetime = .keepAlways
+        add(retained)
+        app.navigationBars.buttons["Cancel"].tap()
+        app.terminate()
+    }
+
+    @MainActor
+    func testAppPrivacyArrowRevealAndInterruption() throws {
+        let app = application()
+        app.launchEnvironment["HANGAR_PRIVACY_UI_FIXTURE"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_TRANSITION_FRAME"] = "0.48"
+        app.launch()
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        let privacy = app.buttons["settings.privacy"].firstMatch
+        for _ in 0..<12 {
+            if privacy.exists && privacy.isHittable { break }
+            app.swipeUp()
+        }
+        privacy.tap()
+        let enabled = app.switches["privacy.enabled"].firstMatch
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.tap() // Settings fixture cancels its first verification.
+        XCTAssertEqual(enabled.value as? String, "0")
+        enabled.tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: enabled)], timeout: 5)
+        app.buttons["privacy.lockNow"].tap()
+        let retry = app.buttons["privacy.unlock"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        let transition = app.descendants(matching: .any)["privacy.unlockTransition"].firstMatch
+        XCTAssertFalse(transition.exists) // Cancelled verification cannot reveal.
+        retry.tap()
+        XCTAssertTrue(transition.waitForExistence(timeout: 5))
+        XCTAssertFalse(enabled.isHittable)
+        let flight = XCTAttachment(screenshot: app.screenshot())
+        flight.name = "Arrow upward reveal at 48 percent"
+        flight.lifetime = .keepAlways
+        add(flight)
+        // Interrupt a held, authenticated reveal. Returning must start a new
+        // verification/transition rather than accept the old visual completion.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(transition.waitForExistence(timeout: 5))
+        XCTAssertFalse(enabled.isHittable)
+        transition.tap() // Test-only still frame ends on tap.
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertTrue(enabled.isHittable)
+        XCTAssertEqual(enabled.value as? String, "1")
+        XCTAssertFalse(transition.exists)
+        app.terminate()
+    }
+
+    @MainActor
+    func testTranslationsWaitUntilUnlockRevealCompletes() throws {
+        let app = application()
+        app.launchEnvironment["HANGAR_PRIVACY_UI_FIXTURE"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_LOCKED_LAUNCH"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_TRANSLATION_FIXTURE"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_TRANSITION_FRAME"] = "0.48"
+        app.launch(); defer { app.terminate() }
+        let retry = app.buttons["privacy.unlock"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 15))
+        retry.tap()
+        let transition = app.descendants(matching: .any)["privacy.unlockTransition"].firstMatch
+        XCTAssertTrue(transition.waitForExistence(timeout: 5))
+        // The real translation dictionary changes during this indefinitely held
+        // ship reveal. Its exposed text must still be English in the screenshot.
+        let screenshot = app.screenshot()
+        let held = XCTAttachment(screenshot: screenshot)
+        held.name = "Translation stays English until ship reveal finishes"
+        held.lifetime = .keepAlways
+        add(held)
+        let recognition = VNRecognizeTextRequest()
+        recognition.recognitionLevel = .accurate
+        recognition.recognitionLanguages = ["en-US"]
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        try VNImageRequestHandler(cgImage: image).perform([recognition])
+        let visibleText = recognition.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+        XCTAssertTrue(visibleText.contains("Test fighter"), "Translation must wait behind the held ship reveal: \(visibleText)")
+        XCTAssertFalse(app.buttons["Translate again"].isHittable)
+        transition.tap()
+        XCTAssertTrue(app.staticTexts["测试舰船"].waitForExistence(timeout: 5))
+        XCTAssertFalse(transition.exists)
+        app.buttons["Translate again"].tap()
+        XCTAssertTrue(app.staticTexts["最新舰船"].waitForExistence(timeout: 5))
+        let translated = XCTAttachment(screenshot: app.screenshot())
+        translated.name = "Translation released after ship reveal and later updates still work"
+        translated.lifetime = .keepAlways
+        add(translated)
+    }
+
+    @MainActor
+    func testUnlockBladePreview() { verifyFighterUnlock("blade", title: "Esperia Blade") }
+
+    @MainActor
+    func testUnlockGladiusPreview() { verifyFighterUnlock("gladius", title: "Gladius") }
+
+    @MainActor
+    func testUnlockHornetPreview() { verifyFighterUnlock("hornet-mk-ii", title: "F7C Hornet Mk II") }
+
+    @MainActor
+    func testUnlockSabrePreview() { verifyFighterUnlock("sabre", title: "Sabre") }
+
+    @MainActor
+    func testUnlockVanguardPreview() { verifyFighterUnlock("vanguard-warden", title: "Vanguard Warden") }
+
+    @MainActor
+    private func verifyFighterUnlock(_ ship: String, title: String) {
+        let app = application()
+        app.launchEnvironment["HANGAR_PRIVACY_UI_FIXTURE"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_LOCKED_LAUNCH"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_SHIP"] = ship
+        app.launchEnvironment["HANGAR_PRIVACY_TRANSITION_FRAME"] = "0.48"
+        app.launch(); defer { app.terminate() }
+        let retry = app.buttons["privacy.unlock"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Account"].isHittable)
+        retry.tap()
+        let transition = app.descendants(matching: .any)["privacy.unlockTransition"].firstMatch
+        XCTAssertTrue(transition.waitForExistence(timeout: 5))
+        XCTAssertEqual(transition.value as? String, title)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Unlock silhouette and cutouts — \(title)"
+        image.lifetime = .keepAlways
+        add(image)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(transition.waitForExistence(timeout: 5))
+        XCTAssertEqual(transition.value as? String, title)
+        XCTAssertFalse(app.buttons["Account"].isHittable)
+        transition.tap()
+        assertOfflineFixture(app)
+        XCTAssertTrue(app.buttons["Account"].isHittable)
+    }
+
+    @MainActor
+    func testUnlockShipSelection() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.privacy"].tap()
+        let choice = app.buttons["privacy.unlockShip"]
+        func revealChoice() {
+            for _ in 0..<12 {
+                if choice.exists && choice.isHittable && choice.frame.maxY < app.frame.maxY - 80 { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        }
+        revealChoice()
+        XCTAssertEqual(choice.value as? String, "Arrow")
+        captureReview(app, "Unlock controls directly below App Lock")
+        choice.tap()
+        captureReview(app, "Unlock fighter choices")
+        app.buttons["unlockShip.option.arrow"].tap()
+        for (raw, title) in [("gladius", "Gladius"), ("hornet-mk-ii", "F7C Hornet Mk II"),
+                             ("sabre", "Sabre"), ("vanguard-warden", "Vanguard Warden"), ("blade", "Esperia Blade")] {
+            choice.tap()
+            let row = app.buttons["unlockShip.option.\(raw)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            XCTAssertEqual(choice.value as? String, title)
+        }
+        app.navigationBars["Privacy & Security"].buttons["Settings"].tap()
+        app.navigationBars["Settings"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: app.buttons["Open Settings"])], timeout: 5)
+        XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.privacy"].tap()
+        revealChoice()
+        XCTAssertEqual(choice.value as? String, "Esperia Blade")
+    }
+
+    @MainActor
+    func testUnlockColorPicker() {
+        let app = application()
+        app.launchEnvironment["HANGAR_PRIVACY_UI_FIXTURE"] = "1"
+        app.launchEnvironment["HANGAR_PRIVACY_SHIP"] = "blade"
+        app.launchEnvironment["HANGAR_PRIVACY_TRANSITION_FRAME"] = "0.48"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.privacy"].tap()
+        let color = app.descendants(matching: .any)["privacy.unlockColor"].firstMatch
+        func revealColor() {
+            for _ in 0..<12 {
+                if color.exists && color.isHittable && color.frame.maxY < app.frame.maxY - 80 { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(color.waitForExistence(timeout: 5))
+        }
+        revealColor()
+        color.tap()
+        for preset in ["white", "cyan", "blue", "purple", "pink", "red", "orange", "green"] {
+            XCTAssertTrue(app.buttons["unlockColor.option.\(preset)"].exists)
+        }
+        captureReview(app, "Eight unlock color presets including red")
+        app.buttons["unlockColor.option.green"].tap()
+        XCTAssertEqual(color.value as? String, "Green")
+        color.tap()
+        app.buttons["unlockColor.option.red"].tap()
+        XCTAssertEqual(color.value as? String, "Red")
+        app.buttons["privacy.unlockShip"].tap()
+        captureReview(app, "All six ships use the chosen unlock color")
+        app.buttons["unlockShip.option.blade"].tap()
+        app.navigationBars["Privacy & Security"].buttons["Settings"].tap()
+        app.navigationBars["Settings"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: app.buttons["Open Settings"])], timeout: 5)
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.privacy"].tap()
+        revealColor()
+        XCTAssertEqual(color.value as? String, "Red")
+        color.tap()
+        XCTAssertEqual(app.buttons["unlockColor.option.red"].value as? String, "Selected")
+        app.buttons["unlockColor.option.red"].tap()
+        let enabled = app.switches["privacy.enabled"].firstMatch
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.tap() // Settings verification cancels on its first fixture attempt.
+        XCTAssertEqual(enabled.value as? String, "0")
+        enabled.tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: enabled)], timeout: 5)
+        app.buttons["privacy.lockNow"].tap()
+        let retry = app.buttons["privacy.unlock"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        let transition = app.descendants(matching: .any)["privacy.unlockTransition"].firstMatch
+        XCTAssertTrue(transition.waitForExistence(timeout: 5))
+        XCTAssertEqual(transition.value as? String, "Esperia Blade")
+        captureReview(app, "Blade reveal uses the saved preset color")
+        transition.tap()
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertTrue(enabled.isHittable)
+    }
+
+    @MainActor
+    func testWBCCUPullToRefreshEmptyResults() { verifyWBCCUPullToRefresh("empty", initial: "No WBCCU Deals") }
+
+    @MainActor
+    func testWBCCUPullToRefreshShortResults() { verifyWBCCUPullToRefresh("one", initial: "Initial Fighter") }
+
+    @MainActor
+    func testWBCCUPullToRefreshFailedLoad() { verifyWBCCUPullToRefresh("failed", initial: "Unable to Load Deals") }
+
+    @MainActor
+    private func verifyWBCCUPullToRefresh(_ scenario: String, initial: String) {
+        let app = application()
+        app.launchEnvironment["HANGAR_WBCCU_REFRESH_FIXTURE"] = scenario
+        app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts[initial].waitForExistence(timeout: 10))
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.exists)
+        func pullToRefresh() {
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                .press(forDuration: 0.1, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        }
+        pullToRefresh()
+        XCTAssertTrue(app.staticTexts["Refreshed Fighter 2"].waitForExistence(timeout: 10))
+        pullToRefresh()
+        XCTAssertTrue(app.staticTexts["Refreshed Fighter 3"].waitForExistence(timeout: 10))
+        captureReview(app, "WBCCU repeated pull-to-refresh — \(scenario)")
+    }
+
+    @MainActor
+    func testWBCCUCancelledRefreshKeepsDealsAndCanRetry() { verifyWBCCUCancelledRefresh("cancelled") }
+
+    @MainActor
+    func testWBCCUURLCancelledRefreshKeepsDealsAndCanRetry() { verifyWBCCUCancelledRefresh("url-cancelled") }
+
+    @MainActor
+    private func verifyWBCCUCancelledRefresh(_ scenario: String) {
+        let app = application()
+        app.launchEnvironment["HANGAR_WBCCU_REFRESH_FIXTURE"] = scenario
+        app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Initial Fighter"].waitForExistence(timeout: 10))
+        let scroll = app.scrollViews.firstMatch
+        func pullToRefresh() {
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                .press(forDuration: 0.1, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        }
+        pullToRefresh()
+        XCTAssertTrue(app.staticTexts["Initial Fighter"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertTrue(app.buttons["Refresh WBCCU deals"].isEnabled)
+        pullToRefresh()
+        XCTAssertTrue(app.staticTexts["Refreshed Fighter 3"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        captureReview(app, "WBCCU cancellation is silent and next refresh succeeds — \(scenario)")
+    }
+
+    @MainActor
+    func testUnlockAnimationSpeed() {
+        let app = application()
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.privacy"].tap()
+        let toggle = app.switches["privacy.unlockSpeed.enabled"]
+        func revealSpeedControl() {
+            for _ in 0..<12 {
+                if toggle.exists && toggle.isHittable && toggle.frame.maxY < app.frame.maxY - 80 { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        }
+        revealSpeedControl()
+        XCTAssertEqual(toggle.value as? String, "0")
+        let slower = app.buttons["privacy.unlockSpeed.slower"]
+        let faster = app.buttons["privacy.unlockSpeed.faster"]
+        func revealAdjustment() {
+            for _ in 0..<5 {
+                if slower.exists && slower.isHittable && slower.frame.maxY < app.frame.maxY - 80 { break }
+                app.swipeUp()
+            }
+        }
+        XCTAssertFalse(slower.exists)
+        toggle.tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)], timeout: 5)
+        revealAdjustment()
+        XCTAssertTrue(slower.waitForExistence(timeout: 5))
+        let value = app.staticTexts["privacy.unlockSpeed.value"]
+        XCTAssertEqual(value.label, "1.0×")
+        for _ in 0..<7 { slower.tap() }
+        XCTAssertEqual(value.label, "0.3×")
+        XCTAssertFalse(slower.isEnabled)
+        for _ in 0..<17 { faster.tap() }
+        XCTAssertEqual(value.label, "2.0×")
+        XCTAssertFalse(faster.isEnabled)
+        captureReview(app, "Unlock speed controls next to App Lock")
+        app.navigationBars["Privacy & Security"].buttons["Settings"].tap()
+        app.navigationBars["Settings"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: app.buttons["Open Settings"])], timeout: 5)
+        XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+        app.buttons["Open Settings"].tap()
+        app.buttons["settings.privacy"].tap()
+        revealSpeedControl()
+        XCTAssertEqual(toggle.value as? String, "1")
+        revealAdjustment()
+        XCTAssertEqual(value.label, "2.0×")
+        toggle.tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)], timeout: 5)
+        XCTAssertFalse(slower.exists)
+        toggle.tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)], timeout: 5)
+        XCTAssertEqual(value.label, "2.0×")
     }
 
     @MainActor
@@ -245,34 +976,41 @@ final class PerformanceUITests: XCTestCase {
         app.launch()
         assertOfflineFixture(app)
         app.buttons["Account"].firstMatch.tap()
+        func reveal(_ element: XCUIElement, swipeUp: Bool = true, limit: Int = 6) {
+            for _ in 0..<limit {
+                if element.exists && element.isHittable { return }
+                if swipeUp { app.swipeUp() } else { app.swipeDown() }
+            }
+        }
+        app.buttons["Open Settings"].tap()
         let feedback = app.buttons["Feedback"].firstMatch
-        for _ in 0..<6 where !feedback.isHittable { app.swipeUp() }
+        reveal(feedback, limit: 12)
         XCTAssertTrue(feedback.waitForExistence(timeout: 10))
         feedback.tap()
-        XCTAssertTrue(app.staticTexts["feedback.recipient"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["feedback.recipient"].label.contains("support@example.invalid"))
+        XCTAssertTrue(app.textViews["feedback.message"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["feedback.recipient"].exists)
+        XCTAssertFalse(app.buttons["Copy email address"].exists)
+        let initial = XCTAttachment(screenshot: app.screenshot())
+        initial.name = "Feedback simplified Settings form"
+        initial.lifetime = .keepAlways
+        add(initial)
         let logs = app.descendants(matching: .any)["feedback.includeLogs"].firstMatch
         let details = app.descendants(matching: .any)["feedback.includeDetails"].firstMatch
-        for _ in 0..<4 where !logs.exists { app.swipeUp() }
+        reveal(logs)
         XCTAssertEqual(logs.value as? String, "Not included")
         XCTAssertEqual(details.value as? String, "Not included")
-        let subject = app.textFields["feedback.subject"]
-        for _ in 0..<4 where !subject.isHittable { app.swipeDown() }
-        subject.tap()
-        subject.typeText("Feedback UI fixture")
-        XCTAssertTrue(app.buttons["Hide Keyboard"].waitForExistence(timeout: 5))
-        app.buttons["Hide Keyboard"].tap()
         let message = app.textViews["feedback.message"]
         message.tap()
         message.typeText("A private feedback message for preview only.")
-        if app.buttons["Hide Keyboard"].exists { app.buttons["Hide Keyboard"].tap() }
+        XCTAssertTrue(app.buttons["Hide Keyboard"].waitForExistence(timeout: 5))
+        app.buttons["Hide Keyboard"].tap()
         let preview = app.buttons["feedback.previewEmail"]
-        for _ in 0..<6 where !preview.isHittable { app.swipeUp() }
+        reveal(preview)
         preview.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Diagnostic log: Not included")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Screenshots: 0")).firstMatch.exists)
         app.navigationBars.buttons.firstMatch.tap()
-        for _ in 0..<6 where !logs.isHittable { app.swipeDown() }
+        reveal(logs, swipeUp: false)
         logs.tap()
         let toggled = XCTAttachment(screenshot: app.screenshot())
         toggled.name = "Feedback after diagnostic opt-in"
@@ -299,7 +1037,7 @@ final class PerformanceUITests: XCTestCase {
         form.name = "Feedback message and optional details"
         form.lifetime = .keepAlways
         add(form)
-        for _ in 0..<6 where !preview.isHittable { app.swipeUp() }
+        reveal(preview)
         preview.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Diagnostic log: Not included")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "App: Hangar Express")).firstMatch.exists)
@@ -310,29 +1048,21 @@ final class PerformanceUITests: XCTestCase {
         add(review)
         // Inspect the simulator's no-Mail fallback only; never send an email.
         let continueButton = app.buttons["feedback.continue"]
-        for _ in 0..<6 where !continueButton.isHittable { app.swipeUp() }
+        reveal(continueButton)
         if continueButton.label == "Share email draft" {
             continueButton.tap()
             XCTAssertTrue(app.alerts["Use another email app"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "support@example.invalid")).firstMatch.exists)
             app.alerts.buttons["Cancel"].tap()
         }
         app.navigationBars.buttons["Cancel"].tap()
-        for _ in 0..<6 where !feedback.isHittable { app.swipeUp() }
+        reveal(feedback)
         feedback.tap()
         XCTAssertTrue(logs.waitForExistence(timeout: 5))
         XCTAssertEqual(logs.value as? String, "Not included")
         XCTAssertEqual(details.value as? String, "Not included")
         XCTAssertEqual(app.textViews["feedback.message"].value as? String, "")
         app.navigationBars.buttons["Cancel"].tap()
-        app.buttons["Open Settings"].tap()
-        var settingsFeedback: XCUIElement?
-        for _ in 0..<12 {
-            settingsFeedback = app.buttons.matching(identifier: "Feedback").allElementsBoundByIndex.first { $0.isHittable }
-            if settingsFeedback != nil { break }
-            app.swipeUp()
-        }
-        try XCTUnwrap(settingsFeedback).tap()
-        XCTAssertTrue(app.staticTexts["feedback.recipient"].waitForExistence(timeout: 5))
         app.terminate()
     }
 

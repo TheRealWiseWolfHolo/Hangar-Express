@@ -329,6 +329,22 @@ extension Hanger_ExpressTests {
         #expect(f.model.session?.cookies == f.a.cookies)
     }
 
+    @Test func completedMeltReconcilesInventoryWithoutRequestingHangarLog() async throws {
+        let f = operationFixture()
+        let group = try #require(f.aSnapshot.packages.groupedForInventoryDisplay.first)
+        let removed = Set(group.packages.prefix(1).map(\.id))
+        f.repository.hangarOverride = { _, snapshot in snapshot.removingPackages(withIDs: removed, lastSyncedAt: .now) }
+        defer { f.repository.hangarOverride = nil }
+        try await f.model.melt(packageGroup: group, quantity: 1)
+        #expect(!f.model.canBeginHangarLogOpeningRefresh)
+        await f.model.waitForAccountOperationJobs()
+        #expect(f.repository.invocationLog().contains("hangar-partial"))
+        #expect(!f.repository.invocationLog().contains("hangarLog"))
+        #expect(f.model.snapshot?.packages.contains(where: { removed.contains($0.id) }) == false)
+        #expect(!f.model.requiresMutationReview)
+        #expect(f.model.canBeginHangarLogOpeningRefresh)
+    }
+
     @Test func gateRemainsHeldAfterMutationReturnsUntilReconciliationIsHandled() async throws {
         let f = operationFixture()
         defer { f.repository.fetchOverride = nil; f.repository.meltOverride = nil }
@@ -385,7 +401,8 @@ extension Hanger_ExpressTests {
 
     @Test func successfulRefreshStillPersistsItsCurrentAccountSnapshot() async {
         let f = operationFixture()
-        let fresh = f.aSnapshot.updatingHangarLogs(hangarLogs: [], lastSyncedAt: Date(timeIntervalSince1970: 500))
+        let fresh = f.aSnapshot.updatingHangar(packages: f.aSnapshot.packages, fleet: f.aSnapshot.fleet,
+                                               lastSyncedAt: Date(timeIntervalSince1970: 500))
         f.repository.fetchOverride = { _, _ in fresh }
         defer { f.repository.fetchOverride = nil }
         await f.model.refresh()
@@ -400,7 +417,8 @@ extension Hanger_ExpressTests {
         let arrived = TestGate(), release = IgnoringCancellationGate()
         defer { Task { await release.open() }; f.repository.fetchOverride = nil }
         resources.defaults.set("never", forKey: SyncPreferences.inventoryAutoRefreshIntervalKey)
-        let fresh = f.aSnapshot.updatingHangarLogs(hangarLogs: [], lastSyncedAt: Date(timeIntervalSince1970: 500))
+        let fresh = f.aSnapshot.updatingHangar(packages: f.aSnapshot.packages, fleet: f.aSnapshot.fleet,
+                                               lastSyncedAt: Date(timeIntervalSince1970: 500))
         f.snapshots.beforeLoad = { _ in await arrived.open(); await release.wait() }
         f.repository.fetchOverride = { _, _ in fresh }
         let wake = Task { await f.model.handleAppDidBecomeActive() }
@@ -408,7 +426,11 @@ extension Hanger_ExpressTests {
         await f.model.refresh()
         await release.open(); await wake.value
         await f.model.waitForAccountOperationJobs(accountID: f.a.id)
-        #expect(f.model.snapshot == fresh)
+        // Bootstrap has not restored its cache yet: a cold general refresh must
+        // leave log freshness unset while retaining the newer inventory result.
+        var expectedSections = fresh.sections
+        expectedSections.hangarLog = SnapshotSectionState()
+        #expect(f.model.snapshot == fresh.replacingSections(expectedSections))
         #expect(f.repository.invocationLog() == ["full"])
     }
 

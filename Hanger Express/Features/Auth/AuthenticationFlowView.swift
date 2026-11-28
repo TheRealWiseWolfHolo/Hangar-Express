@@ -115,7 +115,7 @@ struct AuthenticationFlowView: View {
         .alert("Auth Debug Report Copied", isPresented: $didCopyAuthDebugReport) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("The full auth debug report was copied to the clipboard so a tester can paste it into a message.")
+            Text("Review before sharing.")
         }
         .alert(item: $passwordInfoTopic) { topic in
             Alert(
@@ -173,22 +173,8 @@ struct AuthenticationFlowView: View {
                     .foregroundStyle(.primary)
             }
 
-            Text("Sign in to sync your hangar and manage your fleet")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
 
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "info.circle.fill")
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.top, 1)
 
-                Text("This is an unofficial Star Citizen fan app and is not affiliated with the Cloud Imperium group of companies")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -377,7 +363,7 @@ struct AuthenticationFlowView: View {
                     }
                     .disabled(viewModel.isSubmitting)
 
-                    Text("Enter the characters from RSI's launcher CAPTCHA. This image is served by RSI and does not require Google reCAPTCHA.")
+                    Text("Enter the characters shown.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -617,16 +603,13 @@ struct AuthenticationFlowView: View {
             }
             .disabled(viewModel.isSubmitting)
 
-            Text("Removes every saved RSI account, its stored cookies, and saved credentials from Keychain without touching your local image or hangar cache.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 340)
     }
 
     private var legalNotice: some View {
-        Text("Star Citizen, Squadron 42, Roberts Space Industries, and related names, ships, artwork, and other game content shown or referenced by this app belong to the Cloud Imperium group of companies and their respective owners.")
+        Text("Unofficial Star Citizen companion. Not affiliated with Cloud Imperium Games.")
             .font(.caption2)
             .foregroundStyle(.tertiary)
             .multilineTextAlignment(.center)

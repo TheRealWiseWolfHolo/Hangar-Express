@@ -8,29 +8,11 @@ struct ItemTranslationMethodChooserView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if prompt.reason == .appUpdate {
-                        Text("New in 1.0.9")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.blue)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(.blue.opacity(0.12), in: Capsule())
-                    }
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("Choose a Translation Method")
-                            .font(.title2.weight(.bold))
-
-                        Text("Choose how Hangar Express handles Hangar item text that is missing from the approved dictionary when you use a translated item language.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
                     translationMethodCard(
                         mode: .cloudReview,
                         title: "Cloud Translation",
                         icon: "icloud.and.arrow.up",
-                        description: "Uploads only text that needs translation, with no personally identifiable information. Missing text may remain in English until it is processed, reviewed, and published.",
+                        description: "Uploads catalog terms and Early Access status. RSI credentials and account IDs are excluded. Unapproved names stay in English.",
                         actionTitle: "Use Cloud"
                     )
 
@@ -38,12 +20,12 @@ struct ItemTranslationMethodChooserView: View {
                         mode: .onDevice,
                         title: "Local Translation",
                         icon: "iphone.gen3",
-                        description: "Uses Apple’s on-device translation model for missing text. The text stays on this device, and the translation model may need to download first.",
+                        description: "Translates missing terms on-device. Apple may download a language model.",
                         actionTitle: "Use Local"
                     )
 
                     Label(
-                        "Both methods use the approved dictionary first. You can switch at any time in Settings under Item Translation.",
+                        "Both use the approved dictionary first.",
                         systemImage: "arrow.triangle.2.circlepath"
                     )
                     .font(.footnote)

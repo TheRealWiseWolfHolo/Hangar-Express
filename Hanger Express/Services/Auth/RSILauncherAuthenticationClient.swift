@@ -89,7 +89,7 @@ actor RSILauncherAuthenticationClient {
     func captchaImage() async throws -> Data {
         var request = try makeRequest(path: "api/launcher/v3/signin/captcha")
         request.httpBody = Data("{}".utf8)
-        let (data, response) = try await session.data(for: request, delegate: RSIAuthenticatedRedirectDelegate(cookies: currentCookies()))
+        let (data, response) = try await BoundedHTTP.data(for: request, session: session, delegate: RSIAuthenticatedRedirectDelegate(cookies: currentCookies()), content: .json)
         try validate(response: response, data: data)
         guard !data.isEmpty else {
             throw AuthenticationError.unavailable("RSI returned an empty CAPTCHA image. Try again.")
@@ -116,7 +116,7 @@ actor RSILauncherAuthenticationClient {
     private func postJSON(path: String, body: [String: Any]) async throws -> RSILauncherSignInResponse {
         var request = try makeRequest(path: path)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await session.data(for: request, delegate: RSIAuthenticatedRedirectDelegate(cookies: currentCookies()))
+        let (data, response) = try await BoundedHTTP.data(for: request, session: session, delegate: RSIAuthenticatedRedirectDelegate(cookies: currentCookies()), content: .json)
         try validate(response: response, data: data)
 
         do {

@@ -440,6 +440,10 @@ nonisolated enum RSISessionCookieSet {
 }
 
 nonisolated enum RSIProfileHandleResolver {
+    static func profileHandle(snapshotHandle: String?, session: UserSession?) -> String? {
+        resolve(from: [snapshotHandle, session?.handle, session?.displayName])
+    }
+
     static func resolve(from candidates: [String?]) -> String? {
         candidates.compactMap(normalizedHandle).first
     }
@@ -490,6 +494,7 @@ nonisolated enum TrustedDeviceDuration: String, CaseIterable, Identifiable, Hash
 
 nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
     let accountHandle: String
+    let accountDisplayName: String?
     let lastSyncedAt: Date
     let avatarURL: URL?
     let primaryOrganization: AccountOrganization?
@@ -506,6 +511,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
 
     init(
         accountHandle: String,
+        accountDisplayName: String? = nil,
         lastSyncedAt: Date,
         avatarURL: URL? = nil,
         primaryOrganization: AccountOrganization? = nil,
@@ -521,6 +527,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
         sections: SnapshotSectionStates? = nil
     ) {
         self.accountHandle = accountHandle
+        self.accountDisplayName = accountDisplayName
         self.lastSyncedAt = lastSyncedAt
         self.avatarURL = avatarURL
         self.primaryOrganization = primaryOrganization
@@ -538,6 +545,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case accountHandle
+        case accountDisplayName
         case lastSyncedAt
         case avatarURL
         case primaryOrganization
@@ -557,6 +565,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         accountHandle = try container.decode(String.self, forKey: .accountHandle)
+        accountDisplayName = try container.decodeIfPresent(String.self, forKey: .accountDisplayName)
         lastSyncedAt = try container.decode(Date.self, forKey: .lastSyncedAt)
         avatarURL = try container.decodeIfPresent(URL.self, forKey: .avatarURL)
         primaryOrganization = try container.decodeIfPresent(AccountOrganization.self, forKey: .primaryOrganization)
@@ -576,6 +585,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(accountHandle, forKey: .accountHandle)
+        try container.encodeIfPresent(accountDisplayName, forKey: .accountDisplayName)
         try container.encode(lastSyncedAt, forKey: .lastSyncedAt)
         try container.encodeIfPresent(avatarURL, forKey: .avatarURL)
         try container.encodeIfPresent(primaryOrganization, forKey: .primaryOrganization)
@@ -598,6 +608,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
     ) -> HangarSnapshot {
         HangarSnapshot(
             accountHandle: accountHandle,
+            accountDisplayName: accountDisplayName,
             lastSyncedAt: lastSyncedAt,
             avatarURL: avatarURL,
             primaryOrganization: primaryOrganization,
@@ -636,6 +647,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
     ) -> HangarSnapshot {
         HangarSnapshot(
             accountHandle: accountHandle,
+            accountDisplayName: accountDisplayName,
             lastSyncedAt: lastSyncedAt,
             avatarURL: avatarURL,
             primaryOrganization: primaryOrganization,
@@ -658,6 +670,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
     ) -> HangarSnapshot {
         HangarSnapshot(
             accountHandle: accountHandle,
+            accountDisplayName: accountDisplayName,
             lastSyncedAt: lastSyncedAt,
             avatarURL: avatarURL,
             primaryOrganization: primaryOrganization,
@@ -676,6 +689,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
 
     func updatingAccount(
         accountHandle: String? = nil,
+        accountDisplayName: String? = nil,
         avatarURL: URL?,
         primaryOrganization: AccountOrganization?,
         didRefreshPrimaryOrganization: Bool,
@@ -687,6 +701,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
     ) -> HangarSnapshot {
         HangarSnapshot(
             accountHandle: accountHandle ?? self.accountHandle,
+            accountDisplayName: accountDisplayName ?? self.accountDisplayName,
             lastSyncedAt: lastSyncedAt,
             avatarURL: avatarURL,
             primaryOrganization: primaryOrganization,
@@ -699,12 +714,18 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
             hangarLogs: hangarLogs,
             referralStats: referralStats,
             gameAccess: gameAccess ?? self.gameAccess,
-            sections: sections.refreshing(.account, at: lastSyncedAt, changed: self.accountHandle != (accountHandle ?? self.accountHandle) || self.avatarURL != avatarURL || self.primaryOrganization != primaryOrganization || self.storeCreditUSD != storeCreditUSD || self.totalSpendUSD != totalSpendUSD || self.referralStats != referralStats || (gameAccess != nil && self.gameAccess != gameAccess))
+            sections: sections.refreshing(.account, at: lastSyncedAt,
+                changed: (accountHandle != nil && accountHandle != self.accountHandle)
+                    || (accountDisplayName != nil && accountDisplayName != self.accountDisplayName)
+                    || self.avatarURL != avatarURL || self.primaryOrganization != primaryOrganization
+                    || self.didRefreshPrimaryOrganization != didRefreshPrimaryOrganization
+                    || self.storeCreditUSD != storeCreditUSD || self.totalSpendUSD != totalSpendUSD
+                    || self.referralStats != referralStats || (gameAccess != nil && self.gameAccess != gameAccess))
         )
     }
 
     func replacingSections(_ sections: SnapshotSectionStates) -> HangarSnapshot {
-        HangarSnapshot(accountHandle: accountHandle, lastSyncedAt: lastSyncedAt, avatarURL: avatarURL,
+        HangarSnapshot(accountHandle: accountHandle, accountDisplayName: accountDisplayName, lastSyncedAt: lastSyncedAt, avatarURL: avatarURL,
                       primaryOrganization: primaryOrganization, didRefreshPrimaryOrganization: didRefreshPrimaryOrganization,
                       storeCreditUSD: storeCreditUSD, totalSpendUSD: totalSpendUSD, packages: packages, fleet: fleet,
                       buyback: buyback, hangarLogs: hangarLogs, referralStats: referralStats, gameAccess: gameAccess, sections: sections)
@@ -719,6 +740,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
               previousSnapshot.didRefreshPrimaryOrganization else {
             return updatingAccount(
                 accountHandle: resolvedHandle,
+                accountDisplayName: accountDisplayName ?? previousSnapshot.accountDisplayName,
                 avatarURL: avatarURL,
                 primaryOrganization: primaryOrganization,
                 didRefreshPrimaryOrganization: didRefreshPrimaryOrganization,
@@ -732,6 +754,7 @@ nonisolated struct HangarSnapshot: Hashable, Sendable, Codable {
 
         return updatingAccount(
             accountHandle: resolvedHandle,
+            accountDisplayName: accountDisplayName ?? previousSnapshot.accountDisplayName,
             avatarURL: avatarURL,
             primaryOrganization: previousSnapshot.primaryOrganization,
             didRefreshPrimaryOrganization: true,

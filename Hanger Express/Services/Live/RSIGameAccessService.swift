@@ -110,7 +110,7 @@ nonisolated enum RSIGameAccessService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await BoundedHTTP.data(for: request, session: session, maximumBytes: ResourceLimits.htmlBytes)
         guard let response = response as? HTTPURLResponse,
               (200 ..< 300).contains(response.statusCode),
               response.url?.host == "robertsspaceindustries.com" else {

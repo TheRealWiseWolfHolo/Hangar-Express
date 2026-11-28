@@ -26,20 +26,6 @@ struct FeedbackView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("To") {
-                        Text(FeedbackConfiguration.recipient ?? AppLocalizer.string("Not configured")).textSelection(.enabled)
-                            .accessibilityIdentifier("feedback.recipient")
-                    }
-                    Button("Copy email address") { UIPasteboard.general.string = FeedbackConfiguration.recipient }
-                        .disabled(FeedbackConfiguration.recipient == nil)
-                    if FeedbackConfiguration.recipient == nil {
-                        Text("Feedback email is not configured in this build.").foregroundStyle(.secondary)
-                    }
-                    Text("Replies will go to the email address you send from. Your email provider also shares your sender address and display name.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } header: { Text("Email feedback") }
-
-                Section {
                     TextField("Subject", text: $subject)
                         .accessibilityIdentifier("feedback.subject")
                         .onChange(of: subject) { _, value in subject = String(value.prefix(120)) }
@@ -68,9 +54,6 @@ struct FeedbackView: View {
                         .accessibilityIdentifier("feedback.previewLogs")
                     }
                 } header: { Text("Optional details") }
-                footer: {
-                    Text("Logs are off by default. They contain sanitized sign-in and refresh events, timestamps, errors and network details, and may still include activity or inventory details. Review the full log before sharing. No additional account request is made.")
-                }
 
                 Section {
                     PhotosPicker(selection: $selectedPhotos, maxSelectionCount: FeedbackScreenshotProcessor.maximumCount,
@@ -106,7 +89,7 @@ struct FeedbackView: View {
                     }
                 } header: { Text("Screenshots — optional") }
                 footer: {
-                    Text("Only pictures you select are included. Images are resized and saved without original filenames or location metadata. Check the preview for personal information visible in the picture.")
+                    Text("Check the preview for personal information visible in the picture.")
                 }
 
                 Section {
@@ -124,10 +107,10 @@ struct FeedbackView: View {
                                   isLoadingScreenshots || screenshots.count != selectedPhotos.count ||
                                   screenshotError || (includesDiagnostics && diagnosticReport == nil))
                         .accessibilityIdentifier("feedback.continue")
+                    if FeedbackConfiguration.recipient == nil {
+                        Text("Feedback email is not configured in this build.").foregroundStyle(.secondary)
+                    }
                 } header: { Text("Review before sending") }
-                footer: {
-                    Text("Nothing is sent until you send in your email app. Only your message, the details enabled above, and the listed attachments are prepared. Hangar Express does not upload this draft to a feedback server.")
-                }
             }
             .navigationTitle("Feedback")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -158,7 +141,7 @@ struct FeedbackView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Continue") { shareDraft() }
             } message: {
-                Text("Apple Mail is not configured. Choose an email app from the share sheet, then use the recipient shown on the Feedback form. Your message is also included as feedback-message.txt, alongside every selected attachment. Check the recipient, message and attachments in your email app before sending.")
+                Text(AppLocalizer.format("Apple Mail is not configured. Send the shared draft to %@ in your email app. Review the message and attachments before sending.", FeedbackConfiguration.recipient ?? ""))
             }
             .alert("Email draft unavailable", isPresented: $isShowingError) {
                 Button("OK", role: .cancel) {}

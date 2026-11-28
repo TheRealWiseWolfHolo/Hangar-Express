@@ -96,6 +96,40 @@ struct ValidatedHostedFeedTests {
         } catch { #expect(error is DecodingError) }
     }
 
+    @Test func oversizedNetworkOr304BodyCannotReplaceValidatedFeed() async throws {
+        let store = loader()
+        let probe = FeedProbe(); await probe.release.open()
+        let session = resources.session { try await probe.respond($0) }
+        let first = try await store.load(urls: [url], session: session, decode: Self.decode)
+        for status in [200, 304] {
+            let oversized = resources.session { request in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json"])!, Data(repeating: 32, count: ResourceLimits.jsonBytes + 1))
+            }
+            let fallback = try await store.load(urls: [url], session: oversized, forceRefresh: true, decode: Self.decode)
+            #expect(fallback == first)
+            #expect(await store.isUsingStaleFallback)
+        }
+    }
+
+    @Test func malformedOrOversizedDiskEnvelopesAreDiscardedBeforeRestore() async throws {
+        let root = resources.temporaryDirectory()
+        let original = loader(root)
+        let probe = FeedProbe(); await probe.release.open()
+        let session = resources.session { try await probe.respond($0) }
+        _ = try await original.load(urls: [url], session: session, decode: Self.decode)
+        let file = try #require(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first)
+        let offline = resources.session { _ in throw URLError(.notConnectedToInternet) }
+        for data in [Data(repeating: 32, count: ResourceLimits.feedCacheBytes + 1),
+                     Data((String(repeating: "[", count: 65) + "0" + String(repeating: "]", count: 65)).utf8)] {
+            try data.write(to: file)
+            do {
+                _ = try await loader(root).load(urls: [url], session: offline, decode: Self.decode)
+                Issue.record("Unsafe disk feed was restored")
+            } catch { #expect(error is URLError) }
+        }
+    }
+
     @Test func noStoreIsNotPersistedOrReusedAndExpiredFallbackIsRejected() async throws {
         let directory = resources.temporaryDirectory()
         let store = loader(directory)

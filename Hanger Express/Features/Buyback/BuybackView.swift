@@ -1,6 +1,11 @@
 import SwiftUI
 import UIKit
 
+private struct BuybackDetailRoute: Hashable {
+    let group: GroupedBuybackPledge
+    let accountGeneration: UInt64
+}
+
 struct BuybackView: View {
     let appModel: AppModel
     @AppStorage(AppLanguage.storageKey) private var appLanguageRawValue = AppLanguage.system.rawValue
@@ -34,17 +39,14 @@ struct BuybackView: View {
     @State private var queryCache = InventoryQueryCache<InventoryQuerySignature, [GroupedBuybackPledge]>()
     @State private var searchFilters: Set<SearchFilter> = []
     @State private var isSearchPresented = false
-    @State private var pendingBuybackGroup: GroupedBuybackPledge?
-    @State private var checkoutContext: RSICheckoutContext?
-    @State private var buybackError: BuybackCheckoutError?
-    @State private var isPreparingCheckout = false
+    @State private var detailPath: [BuybackDetailRoute] = []
     @State private var itemTranslationState = HangarItemTranslationViewState()
     @State private var translationService = OnDeviceHangarItemTranslationService.shared
 
     var body: some View {
         let currentItemTranslator = itemTranslator
 
-        NavigationStack {
+        NavigationStack(path: $detailPath) {
             List {
                 Section {
                     IMEAwareSearchRow(
@@ -97,17 +99,16 @@ struct BuybackView: View {
                         .frame(maxWidth: .infinity)
                     } else {
                         ForEach(filteredItemGroups) { itemGroup in
-                            Button {
-                                pendingBuybackGroup = itemGroup
-                            } label: {
+                            NavigationLink(value: BuybackDetailRoute(group: itemGroup,
+                                accountGeneration: appModel.accountContextGeneration)) {
                                 BuybackGroupRow(
                                     itemGroup: itemGroup,
                                     itemTranslator: currentItemTranslator,
                                     reloadToken: appModel.buybackImageReloadToken
                                 )
                             }
-                            .buttonStyle(.plain)
-                            .disabled(isPreparingCheckout || appModel.isRefreshing)
+                            .accessibilityIdentifier("buyback.item")
+                            .disabled(appModel.isRefreshing)
                             .contextMenu {
                                 Button {
                                     DiagnosticPrivacy.copy(buybackDebugExport(for: itemGroup))
@@ -134,9 +135,13 @@ struct BuybackView: View {
                 await loadItemTranslationDictionary()
             }
             .task(id: searchIndexKey) { await warmSearchIndex() }
+            .onChange(of: appModel.accountContextGeneration) { _, _ in
+                detailPath.removeAll()
+            }
             .onChange(of: appModel.readyInventoryPresentation?.key) { _, key in
-                if key != nil, let pending = pendingBuybackGroup {
-                    pendingBuybackGroup = appModel.readyInventoryPresentation?.buybackByGroupID[pending.id]
+                if key != nil, let route = detailPath.last,
+                   appModel.readyInventoryPresentation?.buybackByGroupID[route.group.id] == nil {
+                    detailPath.removeAll()
                 }
             }
             .onChange(of: isSearchPresented) { _, isPresented in
@@ -145,21 +150,6 @@ struct BuybackView: View {
                 }
 
                 searchFilters.removeAll()
-            }
-            .overlay {
-                if isPreparingCheckout {
-                    ZStack {
-                        Color.black.opacity(0.2)
-                            .ignoresSafeArea()
-
-                        ProgressView("Preparing buy-back checkout...")
-                            .padding(18)
-                            .background(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(.regularMaterial)
-                            )
-                    }
-                }
             }
             .navigationTitle("Buy Back")
             .toolbar {
@@ -174,45 +164,8 @@ struct BuybackView: View {
                     .disabled(appModel.isRefreshing)
                 }
             }
-            .sheet(item: $pendingBuybackGroup) { itemGroup in
-                BuybackConfirmationSheet(
-                    itemTitle: currentItemTranslator.translated(itemGroup.representative.title),
-                    onBack: {
-                        pendingBuybackGroup = nil
-                    },
-                    onOpenBrowser: {
-                        pendingBuybackGroup = nil
-                        Task {
-                            await startBuybackCheckout(for: itemGroup)
-                        }
-                    }
-                )
-                .presentationDetents([.height(560)])
-                .presentationDragIndicator(.visible)
-            }
-            .alert(item: $buybackError) { error in
-                Alert(
-                    title: Text("Buy-back Checkout Failed"),
-                    message: Text(error.message),
-                    dismissButton: .default(Text("OK"))
-                )
-            }
-            .sheet(item: $checkoutContext) { context in
-                RSICheckoutBrowserView(
-                    context: context,
-                    onCancel: { cookies in
-                        checkoutContext = nil
-                        completeBuybackCheckout(exportedCookies: cookies, context: context)
-                    },
-                    onFinished: { cookies in
-                        checkoutContext = nil
-                        completeBuybackCheckout(exportedCookies: cookies, context: context)
-                    },
-                    onSucceeded: { cookies, _ in
-                        checkoutContext = nil
-                        completeBuybackCheckout(exportedCookies: cookies, context: context)
-                    }
-                )
+            .navigationDestination(for: BuybackDetailRoute.self) { route in
+                BuybackDetailView(appModel: appModel, route: route, itemTranslator: currentItemTranslator)
             }
         }
     }
@@ -282,47 +235,6 @@ struct BuybackView: View {
             searchFilters.remove(searchFilter)
         } else {
             searchFilters.insert(searchFilter)
-        }
-    }
-
-    private func startBuybackCheckout(for itemGroup: GroupedBuybackPledge) async {
-        guard !isPreparingCheckout else {
-            return
-        }
-
-        isPreparingCheckout = true
-        defer {
-            isPreparingCheckout = false
-        }
-
-        let accountID = appModel.session?.id
-        let generation = appModel.accountContextGeneration
-        do {
-            let preparation = try await appModel.prepareBuybackCheckout(for: itemGroup.checkoutPledge)
-            guard accountID == appModel.session?.id, generation == appModel.accountContextGeneration else { return }
-            let cookies = RSISessionCookieSet.merging(
-                savedCookies: appModel.session?.cookies ?? [],
-                refreshedCookies: preparation.updatedCookies
-            )
-            checkoutContext = RSICheckoutContext(
-                itemTitle: itemGroup.representative.title,
-                checkoutURL: preparation.checkoutURL,
-                cookies: cookies,
-                navigationTitle: "Buy-back Checkout",
-                accountID: accountID, accountGeneration: generation
-            )
-        } catch {
-            buybackError = BuybackCheckoutError(message: error.localizedDescription)
-        }
-    }
-
-    private func completeBuybackCheckout(exportedCookies: [SessionCookie], context: RSICheckoutContext) {
-        Task {
-            guard let accountID = context.accountID, accountID == appModel.session?.id,
-                  context.accountGeneration == appModel.accountContextGeneration else { return }
-            await appModel.persistBrowserCookies(exportedCookies, for: accountID, generation: context.accountGeneration)
-            guard accountID == appModel.session?.id, context.accountGeneration == appModel.accountContextGeneration else { return }
-            await appModel.refresh(scope: .full)
         }
     }
 
@@ -418,6 +330,242 @@ struct RSICheckoutContext: Identifiable, Hashable {
 
 struct RSICheckoutAutomation: Hashable {
     let storeCreditAmount: Decimal
+}
+
+private struct BuybackDetailView: View {
+    let appModel: AppModel
+    let route: BuybackDetailRoute
+    let itemTranslator: HangarItemTranslator
+
+    private enum LoadingState {
+        case loading
+        case loaded(BuybackPledgeDetails)
+        case failed(needsSignIn: Bool)
+    }
+
+    @State private var state = LoadingState.loading
+    @State private var loadAttempt = 0
+    @State private var showsConfirmation = false
+    @State private var confirmed = false
+    @State private var isPreparingCheckout = false
+    @State private var checkoutContext: RSICheckoutContext?
+    @State private var buybackError: BuybackCheckoutError?
+
+    private var pledge: BuybackPledge { route.group.checkoutPledge }
+    private var isUpgrade: Bool { pledge.upgradeContext?.isValid == true || pledge.isUpgrade }
+    private var upgradePath: ShipUpgradePath? { pledge.buybackUpgradePath }
+    private var isCurrentAccount: Bool { route.accountGeneration == appModel.accountContextGeneration }
+    private var canCheckOut: Bool {
+        guard isCurrentAccount, pledge.id > 0, !appModel.isRefreshing, !isPreparingCheckout else { return false }
+        switch state {
+        case .loading: return false
+        case .loaded: return true
+        case .failed(let needsSignIn): return !needsSignIn
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                BuybackGroupRow(itemGroup: route.group, itemTranslator: itemTranslator,
+                    reloadToken: appModel.buybackImageReloadToken)
+            }
+            if let upgradePath {
+                Section("Upgrade") {
+                    LabeledContent("From Ship") {
+                        HangarTranslatedText(source: upgradePath.sourceShipName, itemTranslator: itemTranslator)
+                    }
+                    LabeledContent("To Ship") {
+                        HangarTranslatedText(source: upgradePath.targetShipName, itemTranslator: itemTranslator)
+                    }
+                }
+            }
+
+            switch state {
+            case .loading:
+                ProgressView("Loading Buy Back details…")
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 8)
+                    .accessibilityIdentifier("buyback.details.loading")
+            case .loaded(let details):
+                detailSections(details)
+            case .failed(let needsSignIn):
+                if isUpgrade && !needsSignIn {
+                    priceSection(nil)
+                } else {
+                    Section {
+                        Text(needsSignIn ? LocalizedStringKey("Sign in to RSI again to load these details.")
+                            : LocalizedStringKey("Buy Back details unavailable"))
+                            .foregroundStyle(.secondary)
+                        if !needsSignIn {
+                            Button("Try Again") { loadAttempt += 1 }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Buy Back Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                showsConfirmation = true
+            } label: {
+                Group {
+                    if isPreparingCheckout {
+                        ProgressView("Preparing buy-back checkout...")
+                    } else {
+                        Label("Continue to Checkout", systemImage: "cart")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!canCheckOut)
+            .padding()
+            .background(.bar)
+        }
+        .task(id: loadAttempt) { await loadDetails() }
+        .task(id: isPreparingCheckout) {
+            if isPreparingCheckout { await startCheckout() }
+        }
+        .sheet(isPresented: $showsConfirmation, onDismiss: {
+            guard confirmed else { return }
+            confirmed = false
+            isPreparingCheckout = true
+        }) {
+            BuybackConfirmationSheet(
+                itemTitle: itemTranslator.translated(pledge.title),
+                onBack: { showsConfirmation = false },
+                onOpenBrowser: {
+                    confirmed = true
+                    showsConfirmation = false
+                }
+            )
+            .presentationDetents([.height(560)])
+            .presentationDragIndicator(.visible)
+        }
+        .alert(item: $buybackError) { error in
+            Alert(title: Text("Buy-back Checkout Failed"), message: Text(error.message),
+                  dismissButton: .default(Text("OK")))
+        }
+        .sheet(item: $checkoutContext) { context in
+            RSICheckoutBrowserView(
+                context: context,
+                onCancel: { finishCheckout(cookies: $0, context: context) },
+                onFinished: { finishCheckout(cookies: $0, context: context) },
+                onSucceeded: { cookies, _ in finishCheckout(cookies: cookies, context: context) }
+            )
+        }
+    }
+
+    private func priceSection(_ price: BuybackPledgeDetails.Price?, catalogEstimateUSD: Decimal? = nil) -> some View {
+        Section {
+            LabeledContent {
+                if let price {
+                    Text(price.amount, format: .currency(code: price.currencyCode).presentation(.isoCode))
+                        .font(.body.weight(.semibold))
+                } else {
+                    Text("Price unavailable")
+                }
+            } label: {
+                Text("Buy Back Price")
+            }
+            if let catalogEstimateUSD {
+                LabeledContent {
+                    Text(catalogEstimateUSD, format: .currency(code: "USD").presentation(.isoCode))
+                } label: {
+                    Text("Catalog estimate")
+                }
+                Text("Confirm the final price at RSI checkout.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if price == nil && isUpgrade {
+                Button("Try Again") { loadAttempt += 1 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detailSections(_ details: BuybackPledgeDetails) -> some View {
+        priceSection(details.price, catalogEstimateUSD: details.catalogEstimateUSD)
+        if !details.ships.isEmpty {
+            Section("Ships") {
+                ForEach(Array(details.ships.enumerated()), id: \.offset) { _, name in
+                    HangarTranslatedText(source: name, itemTranslator: itemTranslator)
+                }
+            }
+        }
+
+        if !details.items.isEmpty {
+            Section("Contents") {
+                ForEach(Array(details.items.enumerated()), id: \.offset) { _, name in
+                    HangarTranslatedText(source: name, itemTranslator: itemTranslator)
+                }
+            }
+        } else if details.ships.isEmpty && upgradePath == nil {
+            Section("Contents") {
+                Text("RSI didn’t list the contents.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+
+        if let description = details.description {
+            Section("Pledge Description") {
+                Text(description)
+            }
+        }
+    }
+
+    private func loadDetails() async {
+        guard isCurrentAccount else { return }
+        state = .loading
+        do {
+            let details = try await appModel.fetchBuybackDetails(for: pledge)
+            guard !Task.isCancelled, isCurrentAccount else { return }
+            state = .loaded(details)
+        } catch {
+            guard !Task.isCancelled, isCurrentAccount else { return }
+            state = .failed(needsSignIn: (error as? LiveHangarRepositoryError)?.requiresReauthentication == true)
+        }
+    }
+
+    private func startCheckout() async {
+        defer { isPreparingCheckout = false }
+        guard isCurrentAccount, !Task.isCancelled else { return }
+        let accountID = appModel.session?.id
+        let generation = appModel.accountContextGeneration
+        do {
+            let preparation = try await appModel.prepareBuybackCheckout(for: pledge)
+            guard !Task.isCancelled, accountID == appModel.session?.id,
+                  generation == appModel.accountContextGeneration else { return }
+            let cookies = RSISessionCookieSet.merging(
+                savedCookies: appModel.session?.cookies ?? [],
+                refreshedCookies: preparation.updatedCookies
+            )
+            checkoutContext = RSICheckoutContext(
+                itemTitle: pledge.title, checkoutURL: preparation.checkoutURL, cookies: cookies,
+                navigationTitle: "Buy-back Checkout", accountID: accountID, accountGeneration: generation
+            )
+        } catch {
+            guard !Task.isCancelled, accountID == appModel.session?.id,
+                  generation == appModel.accountContextGeneration else { return }
+            buybackError = BuybackCheckoutError(message: error.localizedDescription)
+        }
+    }
+
+    private func finishCheckout(cookies: [SessionCookie], context: RSICheckoutContext) {
+        checkoutContext = nil
+        Task {
+            guard let accountID = context.accountID, accountID == appModel.session?.id,
+                  context.accountGeneration == appModel.accountContextGeneration else { return }
+            await appModel.persistBrowserCookies(cookies, for: accountID, generation: context.accountGeneration)
+            guard accountID == appModel.session?.id, context.accountGeneration == appModel.accountContextGeneration else { return }
+            await appModel.refresh(scope: .full)
+        }
+    }
 }
 
 private struct BuybackCheckoutError: Identifiable {

@@ -20,11 +20,12 @@ nonisolated struct OnDeviceHangarItemTranslationPreloadProgress: Equatable, Send
 typealias OnDeviceHangarItemTranslationPreloadProgressHandler = @MainActor @Sendable (OnDeviceHangarItemTranslationPreloadProgress) -> Void
 typealias OnDeviceHangarItemTranslationPreloadLogHandler = @MainActor @Sendable (String) -> Void
 
-private nonisolated enum TranslationModelInstallStatus: Sendable {
+nonisolated enum TranslationModelInstallStatus: Equatable, Sendable {
     case installed
     case downloadRequired
     case unavailable
     case timedOut
+    case verificationFailed
 
     var isInstalled: Bool {
         self == .installed
@@ -83,6 +84,8 @@ final class OnDeviceHangarItemTranslationService {
     private var preprocessedLocales: Set<String> = []
     private var preprocessedTranslationKeys: Set<CacheKey> = []
     private var installedStatusByLocale: [String: TranslationModelInstallStatus] = [:]
+    private var modelStatusGeneration = 0
+    private let modelStatusLoader: (@Sendable (String, Bool) async -> TranslationModelInstallStatus)?
     private var inFlightPreloadKeys: Set<CacheKey> = []
     private var inFlightOnDemandTranslationTasks: [CacheKey: Task<String?, Never>] = [:]
     private var persistenceEpoch = 0
@@ -99,8 +102,10 @@ final class OnDeviceHangarItemTranslationService {
     init(
         fileManager: FileManager = .default,
         directoryURL: URL? = nil,
-        loadOperation: (@Sendable (URL) async -> PersistedTranslationCacheState)? = nil
+        loadOperation: (@Sendable (URL) async -> PersistedTranslationCacheState)? = nil,
+        modelStatusLoader: (@Sendable (String, Bool) async -> TranslationModelInstallStatus)? = nil
     ) {
+        self.modelStatusLoader = modelStatusLoader
         let rootDirectoryURL = directoryURL ?? Self.defaultDirectoryURL(fileManager: fileManager)
         let cacheURL = rootDirectoryURL.appendingPathComponent("translations.json", isDirectory: false)
         persistenceWriter = OnDeviceTranslationCachePersistenceWriter(
@@ -353,30 +358,19 @@ final class OnDeviceHangarItemTranslationService {
         }
     }
 
-    func prepareTranslationModel(
-        for language: HangarItemLanguage,
-        logHandler: OnDeviceHangarItemTranslationPreloadLogHandler? = nil
-    ) async -> Bool {
+    /// Recheck system storage; a user can remove shared languages outside the app.
+    func translationModelStatus(for language: HangarItemLanguage) async -> TranslationModelInstallStatus {
         guard let targetLocale = language.translationLocaleIdentifier else {
-            return true
+            return .unavailable
         }
-
+        modelStatusGeneration &+= 1
+        let generation = modelStatusGeneration
         installedStatusByLocale.removeValue(forKey: targetLocale)
-        let sourceLanguage = Locale.Language(identifier: "en")
-        let targetLanguage = Locale.Language(identifier: targetLocale)
-        let session = TranslationSession(installedSource: sourceLanguage, target: targetLanguage)
-
-        do {
-            logHandler?("Requesting Translation model download for en -> \(targetLocale).")
-            try await session.prepareTranslation()
-            installedStatusByLocale[targetLocale] = .installed
-            logHandler?("Translation model is ready for en -> \(targetLocale).")
-            return true
-        } catch {
-            installedStatusByLocale.removeValue(forKey: targetLocale)
-            logHandler?("Translation model download did not complete: \(error.localizedDescription)")
-            return false
+        let status = await loadModelStatus(targetLocale: targetLocale, verifyReadiness: true)
+        if generation == modelStatusGeneration, !Task.isCancelled, status.isInstalled {
+            installedStatusByLocale[targetLocale] = status
         }
+        return status
     }
 
     func preloadTranslations(
@@ -577,6 +571,7 @@ final class OnDeviceHangarItemTranslationService {
         preprocessedLocales.removeAll()
         preprocessedTranslationKeys.removeAll()
         installedStatusByLocale.removeAll()
+        modelStatusGeneration &+= 1
         inFlightPreloadKeys.removeAll()
         inFlightOnDemandTranslationTasks.removeAll()
         persistenceEpoch &+= 1
@@ -600,27 +595,34 @@ final class OnDeviceHangarItemTranslationService {
             return status
         }
 
-        let status = await Self.detachedInstalledStatus(
-            sourceLocale: "en",
-            targetLocale: targetLocale,
-            timeoutNanoseconds: Self.modelAvailabilityTimeoutNanoseconds
-        )
+        let generation = modelStatusGeneration
+        let status = await loadModelStatus(targetLocale: targetLocale, verifyReadiness: false)
 
-        if status == .installed {
+        if generation == modelStatusGeneration, !Task.isCancelled, status == .installed {
             installedStatusByLocale[targetLocale] = status
         }
 
         return status
     }
 
+    private func loadModelStatus(targetLocale: String, verifyReadiness: Bool) async -> TranslationModelInstallStatus {
+        if let modelStatusLoader { return await modelStatusLoader(targetLocale, verifyReadiness) }
+        return await Self.detachedInstalledStatus(
+            sourceLocale: "en", targetLocale: targetLocale,
+            timeoutNanoseconds: Self.modelAvailabilityTimeoutNanoseconds,
+            verifyReadiness: verifyReadiness
+        )
+    }
+
     private nonisolated static func detachedInstalledStatus(
         sourceLocale: String,
         targetLocale: String,
-        timeoutNanoseconds: UInt64
+        timeoutNanoseconds: UInt64,
+        verifyReadiness: Bool
     ) async -> TranslationModelInstallStatus {
         let result = OneShotAsyncResult<TranslationModelInstallStatus>()
 
-        Task.detached(priority: .utility) {
+        let work = Task.detached(priority: .utility) {
             let availability = LanguageAvailability()
             let sourceLanguage = Locale.Language(identifier: sourceLocale)
             let targetLanguage = Locale.Language(identifier: targetLocale)
@@ -636,19 +638,29 @@ final class OnDeviceHangarItemTranslationService {
             @unknown default:
                 installStatus = .unavailable
             }
-            await result.resume(returning: installStatus)
+            let confirmed = verifyReadiness ? await TranslationModelReadiness.confirmedStatus(reported: installStatus) {
+                try await TranslationModelReadiness.probe(source: sourceLanguage, target: targetLanguage)
+            } : installStatus
+            await result.resume(returning: confirmed)
         }
 
-        Task.detached(priority: .utility) {
-            try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+        let deadline = Task.detached(priority: .utility) {
+            do { try await Task.sleep(nanoseconds: timeoutNanoseconds) }
+            catch { return }
             await result.resume(returning: .timedOut)
+            work.cancel()
         }
 
-        return await withCheckedContinuation { continuation in
-            Task {
-                await result.install(continuation)
+        let status = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                Task { await result.install(continuation) }
             }
+        } onCancel: {
+            work.cancel()
+            Task { await result.resume(returning: .verificationFailed) }
         }
+        deadline.cancel()
+        return status
     }
 
     private nonisolated static func detachedPendingPreloadSources(
@@ -953,7 +965,7 @@ final class OnDeviceHangarItemTranslationService {
     }
 
     private nonisolated static func loadPersistedCache(from cacheURL: URL) -> PersistedTranslationCacheState {
-        guard let data = try? Data(contentsOf: cacheURL),
+        guard let data = try? BoundedJSON.read(cacheURL, maximumBytes: ResourceLimits.snapshotBytes, maximumTokens: 4_000_000),
               let payload = try? JSONDecoder().decode(PersistedTranslationCache.self, from: data),
               payload.version == cacheVersion else {
             return PersistedTranslationCacheState(

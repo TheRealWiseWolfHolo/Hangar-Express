@@ -642,6 +642,16 @@ final class AppModel {
         case hangarLog
         case account
 
+        var snapshotSections: [SnapshotSection] {
+            switch self {
+            case .full: [.hangar, .buyback, .account]
+            case .hangar: [.hangar]
+            case .buyback: [.buyback]
+            case .hangarLog: [.hangarLog]
+            case .account: [.account]
+            }
+        }
+
         var errorSubject: String {
             switch self {
             case .full:
@@ -759,6 +769,7 @@ final class AppModel {
     var authenticationFlowID = UUID()
     var reauthenticationPrompt: ReauthenticationPrompt?
     var versionRefreshPrompt: VersionRefreshPrompt?
+    var isShowingTranslationModelDownloads = false
     var itemTranslationMethodPrompt: ItemTranslationMethodPrompt?
     var itemTranslationPreprocessPrompt: ItemTranslationPreprocessPrompt?
     var itemTranslationPreloadProgress: ItemTranslationPreloadProgress?
@@ -779,6 +790,7 @@ final class AppModel {
     let authDiagnostics: AuthenticationDiagnosticsStore
     let refreshDiagnostics: RefreshDiagnosticsStore
     let subscriptionStore: SubscriptionStore
+    let privacySettings: AppPrivacySettings
 
     private let accountOperations: AccountOperationCoordinator
     private var accountTransitionInProgress = false
@@ -844,7 +856,10 @@ final class AppModel {
             "Sign-in and checkout now check trusted RSI pages before using your saved credentials.",
             "Saved account cookies stay isolated when you shop, switch accounts, or finish a browser session.",
             "Support logs hide more private details, and copied diagnostics stay on this device with a time limit.",
-            "Email feedback to the developer, with optional diagnostic logs and screenshots you can review before sending."
+            "Email feedback to the developer, with optional diagnostic logs and screenshots you can review before sending.",
+            "App previews hide account details. Turn on App Lock in Settings to require Face ID, Touch ID, or your device passcode.",
+            "Saved account snapshots have stronger device protection and stay out of device backups.",
+            "Downloads and pictures have safety limits to reduce excessive memory and storage use."
         ],
         "1.1.1": [
             "Upgrade target selection and confirmation now have Chinese text and show available Hangar item translations.",
@@ -906,6 +921,7 @@ final class AppModel {
         refreshDiagnostics = environment.refreshDiagnostics
         subscriptionStore = environment.subscriptionStore
         userDefaults = environment.userDefaults
+        privacySettings = AppPrivacySettings(defaults: environment.userDefaults)
         responseCache = environment.responseCache
         shipCatalogStore = environment.shipCatalogStore
         shipDetailCatalogStore = environment.shipDetailCatalogStore
@@ -980,13 +996,17 @@ final class AppModel {
             ?? DisplayPreferences.hangarUpgradedShipDisplayEnabledByDefault
     }
 
+    var canBeginHangarLogOpeningRefresh: Bool {
+        session != nil && refreshOperationID == nil && !isRefreshing && !accountOperations.hasMutation
+    }
+
     func isRefreshing(_ scope: RefreshScope) -> Bool {
         guard let activeRefreshScope else {
             return false
         }
 
         if activeRefreshScope == .full {
-            return true
+            return scope != .hangarLog
         }
 
         return activeRefreshScope == scope
@@ -1044,66 +1064,17 @@ final class AppModel {
         scheduleItemTranslationPreload(for: snapshot, presentation: .visible)
     }
 
-    func downloadItemTranslationModel() async {
-        let language = itemTranslationPreloadProgress?.language ?? currentHangarItemLanguage
-        guard language.translationLocaleIdentifier != nil else {
-            clearPendingItemTranslationPreload(for: language)
-            return
-        }
-        guard currentHangarItemTranslationMissMode == .onDevice else {
-            if let snapshot {
-                scheduleItemTranslationPreload(for: snapshot, presentation: .silent)
-            }
-            return
-        }
+    func requestItemTranslationModelDownload() {
+        guard currentHangarItemTranslationMissMode == .onDevice,
+              currentHangarItemLanguage == .simplifiedChinese else { return }
+        isShowingTranslationModelDownloads = true
+    }
 
-        markPendingItemTranslationPreload(for: language)
+    func didInstallItemTranslationModel() {
+        guard currentHangarItemTranslationMissMode == .onDevice,
+              currentHangarItemLanguage == .simplifiedChinese,
+              let snapshot else { return }
         itemTranslationPreprocessPrompt = nil
-        itemTranslationPreloadTask?.cancel()
-        itemTranslationPreloadTask = nil
-        itemTranslationPreloadGeneration &+= 1
-        let generation = itemTranslationPreloadGeneration
-        itemTranslationPreloadStallTask?.cancel()
-        itemTranslationPreloadStallTask = nil
-        itemTranslationPreloadProgressDismissalTask?.cancel()
-        itemTranslationPreloadProgressDismissalTask = nil
-        let totalUnitCount = itemTranslationPreloadProgress?.totalUnitCount ?? 0
-        resetItemTranslationPreloadLogs()
-        itemTranslationPreloadProgress = ItemTranslationPreloadProgress(
-            language: language,
-            phase: .preparing,
-            completedUnitCount: 0,
-            totalUnitCount: totalUnitCount
-        )
-        appendItemTranslationPreloadLog("User requested Translation model download for language=\(language.rawValue).")
-
-        let didPrepareModel = await OnDeviceHangarItemTranslationService.shared.prepareTranslationModel(
-            for: language,
-            logHandler: { [weak self] message in
-                self?.appendItemTranslationPreloadLog(message)
-            }
-        )
-
-        guard generation == itemTranslationPreloadGeneration else {
-            return
-        }
-
-        guard didPrepareModel else {
-            itemTranslationPreloadProgress = ItemTranslationPreloadProgress(
-                language: language,
-                phase: .downloadRequired,
-                completedUnitCount: 0,
-                totalUnitCount: totalUnitCount
-            )
-            return
-        }
-
-        guard let snapshot else {
-            clearPendingItemTranslationPreload(for: language)
-            itemTranslationPreloadProgress = nil
-            return
-        }
-
         scheduleItemTranslationPreload(for: snapshot, presentation: .visible)
     }
 
@@ -1425,7 +1396,7 @@ final class AppModel {
         defer { PerformanceTrace.end("Refresh", performanceInterval) }
         let existingSnapshot = snapshot
         let recoveryStamp = accountOperations.recoveryReadStamp(session)
-        let resolvedScope = existingSnapshot == nil ? RefreshScope.full : scope
+        let resolvedScope = existingSnapshot == nil && scope != .hangarLog ? RefreshScope.full : scope
         #if DEBUG || HANGAR_BENCHMARKS
         let networkProfileID = PerformanceNetworkMetrics.shared.begin(scope: String(describing: resolvedScope))
         defer {
@@ -1494,15 +1465,20 @@ final class AppModel {
             }
 
             try requireCurrentAccountOperation()
+            let currentFailures = resolvedScope.snapshotSections.filter { snapshot.sections[$0].failedAt != nil }
+            let failedSectionNames = currentFailures.map(\.title).joined(separator: ", ")
             completeVisibleRefresh(
                 snapshot,
-                diagnosticsStage: "refresh.complete",
-                diagnosticsSummary: "\(refreshScopeDisplayName(resolvedScope)) refresh finished successfully."
+                diagnosticsStage: currentFailures.isEmpty ? "refresh.complete" : "refresh.partial",
+                diagnosticsSummary: currentFailures.isEmpty
+                    ? "\(refreshScopeDisplayName(resolvedScope)) refresh finished successfully."
+                    : "\(refreshScopeDisplayName(resolvedScope)) refresh finished with failed sections: \(failedSectionNames). Previously saved data is shown where available.",
+                diagnosticsLevel: currentFailures.isEmpty ? .info : .warning
             )
-            if !snapshot.sections.failedSections.isEmpty {
-                lastRefreshErrorMessage = AppLocalizer.format("Some sections could not refresh: %@. Previously saved data is shown where available.", snapshot.sections.failedSections.map(\.title).joined(separator: ", "))
+            if !currentFailures.isEmpty {
+                lastRefreshErrorMessage = AppLocalizer.format("Some sections could not refresh: %@. Previously saved data is shown where available.", failedSectionNames)
                 lastRefreshErrorScope = resolvedScope
-                if SnapshotSection.allCases.contains(where: { snapshot.sections[$0].requiresAuthentication }) {
+                if currentFailures.contains(where: { snapshot.sections[$0].requiresAuthentication }) {
                     reauthenticationPrompt = ReauthenticationPrompt(title: AppLocalizer.string("Sign In Again"), message: AppLocalizer.string("Your saved RSI session expired. Sign in again to continue refreshing live data."))
                 }
             }
@@ -1544,15 +1520,7 @@ final class AppModel {
                 : existingSnapshot
             if let fallbackSnapshot {
                 var states = fallbackSnapshot.sections
-                let failedSections: [SnapshotSection]
-                switch resolvedScope {
-                case .full: failedSections = SnapshotSection.allCases
-                case .hangar: failedSections = [.hangar]
-                case .buyback: failedSections = [.buyback]
-                case .account: failedSections = [.account]
-                case .hangarLog: failedSections = [.hangarLog]
-                }
-                for section in failedSections { states[section].failedAt = .now }
+                for section in resolvedScope.snapshotSections { states[section].failedAt = .now }
                 let retained = fallbackSnapshot.replacingSections(states)
                 loadState = .loaded(retained)
                 persistSnapshotInBackground(retained, for: session)
@@ -1569,7 +1537,8 @@ final class AppModel {
     private func completeVisibleRefresh(
         _ snapshot: HangarSnapshot,
         diagnosticsStage: String,
-        diagnosticsSummary: String
+        diagnosticsSummary: String,
+        diagnosticsLevel: RefreshDiagnosticsStore.Entry.Level = .info
     ) {
         lastRefreshAt = snapshot.lastSyncedAt
         loadState = .loaded(snapshot)
@@ -1578,7 +1547,8 @@ final class AppModel {
         clearRefreshPresentation()
         refreshDiagnostics.record(
             stage: diagnosticsStage,
-            summary: diagnosticsSummary
+            summary: diagnosticsSummary,
+            level: diagnosticsLevel
         )
     }
 
@@ -2288,6 +2258,20 @@ final class AppModel {
         silentItemTranslationDictionaryRefreshGeneration &+= 1
     }
 
+    func handleProtectedDataDidBecomeAvailable() async {
+        let generation = accountOperations.generation
+        let accountID = session?.id
+        let priorMessage = snapshotStorageErrorMessage
+        let results = await snapshotPersistence.retryProtectedWrites()
+        guard generation == accountOperations.generation, session?.id == accountID,
+              let key = session?.accountKey, let result = results[key] else { return }
+        switch result {
+        case .success:
+            if snapshotStorageErrorMessage == priorMessage { snapshotStorageErrorMessage = nil }
+        case .failure(let error): snapshotStorageErrorMessage = error.localizedDescription
+        }
+    }
+
     func beginReauthentication() async {
         guard let session else {
             reauthenticationPrompt = nil
@@ -2435,8 +2419,6 @@ final class AppModel {
                 using: reconciliationSession,
                 previousSnapshotForHangarRefresh: preMeltSnapshot,
                 affectedPledgeIDs: affectedPledgeIDs,
-                logInitialDetail: AppLocalizer.string("Waiting for RSI to post the new melt entry to your hangar log."),
-                logRetryDetail: AppLocalizer.string("RSI has not posted the new melt log entry yet. Checking again."),
                 refreshFailurePrefix: AppLocalizer.string("The melt completed, but the background hangar refresh could not finish.")
             )
             showCompletedActionBanner(
@@ -2523,8 +2505,6 @@ final class AppModel {
                 using: reconciliationSession,
                 previousSnapshotForHangarRefresh: preMeltSnapshot,
                 affectedPledgeIDs: affectedPledgeIDs,
-                logInitialDetail: AppLocalizer.string("Waiting for RSI to post the new melt entries to your hangar log."),
-                logRetryDetail: AppLocalizer.string("RSI has not posted the new melt log entries yet. Checking again."),
                 refreshFailurePrefix: AppLocalizer.string("The bulk melt completed, but the background hangar refresh could not finish.")
             )
             showCompletedActionBanner(
@@ -2625,8 +2605,6 @@ final class AppModel {
                 using: reconciliationSession,
                 previousSnapshotForHangarRefresh: preGiftSnapshot,
                 affectedPledgeIDs: affectedPledgeIDs,
-                logInitialDetail: AppLocalizer.string("Waiting for RSI to post the new gift entry to your hangar log."),
-                logRetryDetail: AppLocalizer.string("RSI has not posted the new gift log entry yet. Checking again."),
                 refreshFailurePrefix: AppLocalizer.string("The gift completed, but the background hangar refresh could not finish.")
             )
             showCompletedActionBanner(
@@ -2732,8 +2710,6 @@ final class AppModel {
                 using: reconciliationSession,
                 previousSnapshotForHangarRefresh: preGiftSnapshot,
                 affectedPledgeIDs: affectedPledgeIDs,
-                logInitialDetail: AppLocalizer.string("Waiting for RSI to post the new gift entries to your hangar log."),
-                logRetryDetail: AppLocalizer.string("RSI has not posted the new gift log entries yet. Checking again."),
                 refreshFailurePrefix: AppLocalizer.string("The bulk gift completed, but the background hangar refresh could not finish.")
             )
             showCompletedActionBanner(
@@ -2866,8 +2842,6 @@ final class AppModel {
             using: reconciliationSession,
             previousSnapshotForHangarRefresh: preUpgradeSnapshot,
             affectedPledgeIDs: [consumedUpgradePledgeID, upgradedTargetPledgeID],
-            logInitialDetail: AppLocalizer.string("Waiting for RSI to post the new upgrade entry to your hangar log."),
-            logRetryDetail: AppLocalizer.string("RSI has not posted the new upgrade log entry yet. Checking again."),
             refreshFailurePrefix: AppLocalizer.string("The upgrade completed, but the background hangar refresh could not finish.")
         )
 
@@ -3438,8 +3412,6 @@ final class AppModel {
         using session: UserSession,
         previousSnapshotForHangarRefresh: HangarSnapshot?,
         affectedPledgeIDs: [Int],
-        logInitialDetail: String,
-        logRetryDetail: String,
         refreshFailurePrefix: String
     ) {
         cancelSilentHangarActionReconciliation()
@@ -3462,8 +3434,6 @@ final class AppModel {
                 using: session,
                 previousSnapshotForHangarRefresh: previousSnapshotForHangarRefresh,
                 affectedPledgeIDs: affectedPledgeIDs,
-                logInitialDetail: logInitialDetail,
-                logRetryDetail: logRetryDetail,
                 refreshFailurePrefix: refreshFailurePrefix,
                 generation: generation
             )
@@ -3503,8 +3473,6 @@ final class AppModel {
         using session: UserSession,
         previousSnapshotForHangarRefresh: HangarSnapshot?,
         affectedPledgeIDs: [Int],
-        logInitialDetail: String,
-        logRetryDetail: String,
         refreshFailurePrefix: String,
         generation: Int
     ) async {
@@ -3514,7 +3482,6 @@ final class AppModel {
 
         let displayedSnapshot = snapshot
         let repositorySnapshot = previousSnapshotForHangarRefresh ?? displayedSnapshot
-        let baselineHangarLogs = repositorySnapshot?.hangarLogs ?? displayedSnapshot?.hangarLogs ?? []
 
         guard let repositorySnapshot else {
             refreshDiagnostics.record(
@@ -3526,26 +3493,14 @@ final class AppModel {
         }
 
         beginRefreshDiagnostics(
-            for: .hangarLog,
+            for: .hangar,
             session: session,
-            context: "Starting the post-action hangar log refresh before rebuilding the affected hangar pages."
+            context: "Refreshing affected hangar pages after a completed action; Hangar Log is deferred until opened."
         )
 
-        let logSnapshotBase = displayedSnapshot ?? repositorySnapshot
-        let shouldContinueToHangarRefresh = await refreshHangarLogAfterSuccessfulAction(
-            using: session,
-            existingSnapshot: logSnapshotBase,
-            baselineLogs: baselineHangarLogs,
-            initialDetail: logInitialDetail,
-            retryDetail: logRetryDetail,
-            generation: generation,
-            updatesVisibleProgress: false
-        )
-
-        guard shouldContinueToHangarRefresh,
-              shouldContinueSilentHangarActionReconciliation(using: session, generation: generation) else {
-            return
-        }
+        // Preserve the existing minimum settling time for RSI's inventory update.
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        guard shouldContinueSilentHangarActionReconciliation(using: session, generation: generation) else { return }
 
         let latestDisplayedSnapshot = snapshot
 
@@ -3599,117 +3554,6 @@ final class AppModel {
         }
     }
 
-    private func refreshHangarLogAfterSuccessfulAction(
-        using session: UserSession,
-        existingSnapshot: HangarSnapshot,
-        baselineLogs: [HangarLogEntry],
-        initialDetail: String,
-        retryDetail: String,
-        generation: Int,
-        updatesVisibleProgress: Bool
-    ) async -> Bool {
-        var logSnapshot = existingSnapshot
-        let owner = AccountOperationContext.owner
-        let progressRelay = RefreshProgressDisplayRelay { [weak self] progress in
-            guard let self, self.currentAccountOperationIsValid(owner) else { return }
-            self.applyIncomingRefreshProgress(progress)
-        }
-        defer {
-            progressRelay.cancel()
-        }
-
-        for attempt in 1 ... 3 {
-            guard shouldContinueSilentHangarActionReconciliation(using: session, generation: generation) else {
-                return false
-            }
-
-            if updatesVisibleProgress {
-                activeRefreshScope = .hangarLog
-                refreshProgress = RefreshProgress(
-                    stage: .hangarLog,
-                    stepNumber: 1,
-                    stepCount: 2,
-                    detail: attempt == 1
-                        ? initialDetail
-                        : retryDetail,
-                    completedUnitCount: 0,
-                    totalUnitCount: 1
-                )
-            }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-
-            guard shouldContinueSilentHangarActionReconciliation(using: session, generation: generation) else {
-                return false
-            }
-
-            do {
-                let refreshedSnapshot = try await refreshedSnapshot(
-                    for: session,
-                    existingSnapshot: logSnapshot,
-                    scope: .hangarLog
-                ) { progress in
-                    guard updatesVisibleProgress else {
-                        return
-                    }
-
-                    progressRelay.submit(progress)
-                }
-
-                guard shouldContinueSilentHangarActionReconciliation(using: session, generation: generation) else {
-                    return false
-                }
-                lastRefreshAt = refreshedSnapshot.lastSyncedAt
-                loadState = .loaded(refreshedSnapshot)
-                lastRefreshErrorMessage = nil
-                lastRefreshErrorScope = nil
-                refreshDiagnostics.record(
-                    stage: "refresh.hangar-log.attempt",
-                    summary: "A post-action hangar log refresh attempt completed.",
-                    detail: "attempt=\(attempt), cachedLogCount=\(refreshedSnapshot.hangarLogs.count)"
-                )
-                logSnapshot = refreshedSnapshot
-                persistSnapshotInBackground(refreshedSnapshot, for: session)
-            } catch {
-                guard currentAccountOperationIsValid else { return false }
-                if await handleReauthenticationIfNeeded(
-                    for: error,
-                    session: session,
-                    existingSnapshot: snapshot
-                ) {
-                    return false
-                }
-
-                if attempt == 3 {
-                    refreshDiagnostics.record(
-                        stage: "refresh.hangar-log.retry",
-                        summary: "The post-action hangar log refresh exhausted its retries and will fall back to the hangar rebuild.",
-                        detail: "attempt=\(attempt), errorType=\(String(reflecting: type(of: error))), localizedDescription=\(error.localizedDescription)",
-                        level: .warning
-                    )
-                    return true
-                }
-
-                refreshDiagnostics.record(
-                    stage: "refresh.hangar-log.retry",
-                    summary: "A post-action hangar log refresh attempt failed and will retry.",
-                    detail: "attempt=\(attempt), errorType=\(String(reflecting: type(of: error))), localizedDescription=\(error.localizedDescription)",
-                    level: .warning
-                )
-                continue
-            }
-
-            guard shouldContinueSilentHangarActionReconciliation(using: session, generation: generation) else {
-                return false
-            }
-
-            if hangarLogContainsNewEntries(comparedTo: baselineLogs) {
-                return true
-            }
-        }
-
-        return true
-    }
-
     private func shouldContinueSilentHangarActionReconciliation(
         using session: UserSession,
         generation: Int
@@ -3717,28 +3561,6 @@ final class AppModel {
         currentAccountOperationIsValid
             && silentHangarActionReconciliationGeneration == generation
             && self.session?.accountKey == session.accountKey
-    }
-
-    private func hangarLogContainsNewEntries(comparedTo baselineLogs: [HangarLogEntry]) -> Bool {
-        guard let currentLogs = snapshot?.hangarLogs,
-              !currentLogs.isEmpty else {
-            return false
-        }
-
-        guard !baselineLogs.isEmpty else {
-            return true
-        }
-
-        let baselineRecentEntryIDs = Set(baselineLogs.prefix(25).map(\.id))
-        let currentRecentLogs = currentLogs.prefix(25)
-
-        if currentLogs.count > baselineLogs.count {
-            return true
-        }
-
-        return currentRecentLogs.contains { entry in
-            !baselineRecentEntryIDs.contains(entry.id)
-        }
     }
 
     private func handleReauthenticationIfNeeded(
@@ -3917,7 +3739,8 @@ final class AppModel {
     ) async throws -> HangarSnapshot {
         switch scope {
         case .full:
-            return try await hangarRepository.fetchSnapshot(for: session, progress: progress)
+            let refreshed = try await hangarRepository.fetchSnapshot(for: session, progress: progress)
+            return preservingSavedHangarLog(in: refreshed, from: existingSnapshot)
         case .hangar:
             guard let existingSnapshot else {
                 return try await hangarRepository.fetchSnapshot(for: session, progress: progress)
@@ -3948,9 +3771,9 @@ final class AppModel {
                 progress: progress
             )
         case .hangarLog:
-            guard let existingSnapshot else {
-                return try await hangarRepository.fetchSnapshot(for: session, progress: progress)
-            }
+            let existingSnapshot = existingSnapshot ?? HangarSnapshot(accountHandle: session.handle,
+                lastSyncedAt: .distantPast, avatarURL: session.avatarURL, storeCreditUSD: nil,
+                packages: [], fleet: [], buyback: [], sections: .empty)
 
             let mode: HangarLogFetchMode = isPro ? .expanded : .initial
             return try await hangarRepository.refreshHangarLogData(
@@ -3986,23 +3809,21 @@ final class AppModel {
             refreshedSnapshot = refreshedSnapshot.preservingUnavailableProfile(from: existingSnapshot).replacingSections(refreshedSnapshot.sections)
         }
 
-        guard refreshedSnapshot.hangarLogs.isEmpty,
-              let existingSnapshot,
-              !existingSnapshot.hangarLogs.isEmpty else {
-            return refreshedSnapshot
-        }
+        return preservingSavedHangarLog(in: refreshedSnapshot, from: existingSnapshot)
+    }
 
-        return refreshedSnapshot.updatingHangarLogs(
-            hangarLogs: existingSnapshot.hangarLogs, lastSyncedAt: refreshedSnapshot.lastSyncedAt
-        ).replacingSections(refreshedSnapshot.sections)
+    private func preservingSavedHangarLog(in refreshed: HangarSnapshot, from saved: HangarSnapshot?) -> HangarSnapshot {
+        var sections = refreshed.sections
+        sections.hangarLog = saved?.sections.hangarLog ?? SnapshotSectionState()
+        return refreshed.updatingHangarLogs(hangarLogs: saved?.hangarLogs ?? [],
+            lastSyncedAt: refreshed.lastSyncedAt).replacingSections(sections)
     }
 
     private func persistResolvedAccountIdentityIfNeeded(
         from snapshot: HangarSnapshot,
         baseSession: UserSession
     ) async {
-        guard let resolvedHandle = RSIProfileHandleResolver.normalizedHandle(snapshot.accountHandle),
-              resolvedHandle.caseInsensitiveCompare(baseSession.handle) != .orderedSame else {
+        guard let resolvedHandle = RSIProfileHandleResolver.normalizedHandle(snapshot.accountHandle) else {
             return
         }
 
@@ -4014,9 +3835,10 @@ final class AppModel {
             || loginIdentifier.map { currentDisplayName.caseInsensitiveCompare($0) == .orderedSame } == true
         let updatedSession = baseSession.updatingProfile(
             handle: resolvedHandle,
-            displayName: shouldReplaceDisplayName ? resolvedHandle : currentDisplayName,
+            displayName: snapshot.accountDisplayName ?? (shouldReplaceDisplayName ? resolvedHandle : currentDisplayName),
             avatarURL: snapshot.avatarURL
         )
+        guard updatedSession != baseSession else { return }
         await persistSession(updatedSession)
     }
 
@@ -4257,7 +4079,7 @@ final class AppModel {
     private func stepCount(for scope: RefreshScope) -> Int {
         switch scope {
         case .full:
-            return 5
+            return 4
         case .hangar:
             return 3
         case .buyback, .hangarLog, .account:
@@ -4933,6 +4755,14 @@ extension AppModel {
     func requestCharacterRepair(reason: String, issueCouncilURL: String?) async throws -> Void {
         try await withOwnedAccountOperation(mutation: true) {
             try await self.performCharacterRepair(reason: reason, issueCouncilURL: issueCouncilURL)
+        }
+    }
+
+    func fetchBuybackDetails(for pledge: BuybackPledge) async throws -> BuybackPledgeDetails {
+        try await withOwnedAccountOperation(mutation: false) {
+            guard let session = self.session else { throw HangarAccountActionError.missingSession }
+            guard pledge.id > 0 else { throw HangarAccountActionError.invalidBuybackItem }
+            return try await self.hangarRepository.fetchBuybackDetails(for: session, pledge: pledge)
         }
     }
 

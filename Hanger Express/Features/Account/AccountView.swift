@@ -187,8 +187,6 @@ struct AccountView: View {
                     }
                 } header: {
                     Text("Sync")
-                } footer: {
-                    Text("Refresh Account updates balances, referral data, profile metadata, and game access. Full Refresh also reloads hangar, fleet, and buy-back data.")
                 }
             }
             .scrollDisabled(isToolReordering)
@@ -248,7 +246,8 @@ struct AccountView: View {
                 case .ccuChainCalculator:
                     CCUUpgradeCalculatorView(
                         snapshot: snapshot,
-                        reloadToken: appModel.hangarFleetImageReloadToken
+                        reloadToken: appModel.hangarFleetImageReloadToken,
+                        itemTranslationDictionaryRefreshGeneration: appModel.itemTranslationDictionaryRefreshGeneration
                     )
                 case .authorizedDevices:
                     AuthorizedDevicesView(appModel: appModel)
@@ -258,8 +257,6 @@ struct AccountView: View {
                     EventCalendarView()
                 case .referrals:
                     ReferralRewardsView(appModel: appModel)
-                case .feedback:
-                    FeedbackView(appModel: appModel)
                 }
             }
             .alert("Account Total Value", isPresented: $isShowingAccountTotalValueExplanation) {
@@ -279,7 +276,7 @@ struct AccountView: View {
                     presentedTool = .wbccuDeals
                 }
             } message: {
-                Text("WBCCU Deals is an experimental feature. It depends on live data and automated interactions with the RSI website, which may change or fail without notice. Verify every item, price, and cart before checkout. Use this feature at your own risk.")
+                Text("Experimental checkout. Review every item and price on RSI before paying.")
             }
             .task(id: profileBackgroundOptionsLoadID) {
                 await loadProfileBackgroundOptions()
@@ -414,21 +411,9 @@ struct AccountView: View {
     }
 
     private var profileDisplayName: String {
-        let candidates = [
-            RSIProfileHandleResolver.normalizedHandle(snapshot.accountHandle),
-            appModel.session?.displayName,
-            appModel.session?.credentials?.loginIdentifier,
-            appModel.session?.email
-        ]
-
-        for candidate in candidates {
-            if let trimmedCandidate = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !trimmedCandidate.isEmpty {
-                return trimmedCandidate
-            }
-        }
-
-        return AppLocalizer.string("Citizen")
+        snapshot.accountDisplayName
+            ?? RSIProfileHandleResolver.profileHandle(snapshotHandle: snapshot.accountHandle, session: appModel.session)
+            ?? AppLocalizer.string("Citizen")
     }
 
     private var profileEmail: String? {
@@ -647,7 +632,7 @@ private struct CharacterRepairView: View {
             )
         }
 
-        return AppLocalizer.string("Face ID or passcode verification is required before the request is sent.")
+        return AppLocalizer.string("Requires Face ID or device passcode.")
     }
 
     var body: some View {
@@ -705,9 +690,6 @@ private struct CharacterRepairView: View {
 
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(AppLocalizer.string("Please verify the account you are trying to reset."))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
 
                             Text(accountDisplayName)
                                 .font(.headline)
@@ -720,7 +702,7 @@ private struct CharacterRepairView: View {
 
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(AppLocalizer.string("Why do you need to repair your account? (optional)"))
+                            Text(AppLocalizer.string("Reason (optional)"))
                                 .font(.subheadline.weight(.semibold))
 
                             TextEditor(text: $repairReason)
@@ -730,7 +712,7 @@ private struct CharacterRepairView: View {
                                 .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
 
                             HStack {
-                                Text(AppLocalizer.string("If left blank, Hangar Express will send a general character-broken reason."))
+                                Text(AppLocalizer.string("Blank uses a general repair reason."))
                                 Spacer()
                                 Text("\(repairReason.count.formatted()) / \(reasonMaximumLength.formatted())")
                                     .foregroundStyle(repairReason.count > reasonMaximumLength ? .red : .secondary)
@@ -1129,6 +1111,7 @@ private struct AccountProfileCard: View {
 
                 HStack(alignment: .bottom, spacing: 8) {
                     Text(displayName)
+                        .accessibilityIdentifier("account.profile.name")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -1556,7 +1539,7 @@ actor ProfileBackgroundOptionsCache {
             return payload.options
         }
 
-        guard let data = try? Data(contentsOf: fileURL(for: accountKey)),
+        guard let data = try? BoundedJSON.read(fileURL(for: accountKey)),
               let payload = try? JSONDecoder().decode(CachePayload.self, from: data),
               payload.version == Self.cacheVersion else {
             return nil
@@ -1596,7 +1579,7 @@ actor ProfileBackgroundOptionsCache {
     }
 
     private func loadPayload(for accountKey: String) -> CachePayload? {
-        guard let data = try? Data(contentsOf: fileURL(for: accountKey)),
+        guard let data = try? BoundedJSON.read(fileURL(for: accountKey)),
               let payload = try? JSONDecoder().decode(CachePayload.self, from: data),
               payload.version == Self.cacheVersion else {
             return nil
@@ -1987,10 +1970,6 @@ private struct AuthorizedDevicesView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    Text("These are the devices and sessions currently trusted by RSI. Removing a device signs that session out.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
 
                     if let successMessage {
                         Label(successMessage, systemImage: "checkmark.circle.fill")
@@ -2176,10 +2155,6 @@ private struct LegacyAuthorizedDevicesView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            Text("Logged-in devices are trusted RSI sign-in sessions. Removing a device signs that session out.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
 
                             ForEach(devices) { device in
                                 AuthorizedDeviceRow(
@@ -2549,7 +2524,7 @@ private struct ProfileBackgroundPickerView: View {
                     }
                     .buttonStyle(.plain)
                 } footer: {
-                    Text("Automatic uses the owned ship with the highest known MSRP as the profile background.")
+                    Text("Automatic selects your highest-MSRP ship.")
                 }
 
                 Section("Owned Ships") {
