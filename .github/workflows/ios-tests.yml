@@ -12,87 +12,53 @@ concurrency:
   group: ios-tests-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+
 jobs:
-  unit-tests:
+  build:
     runs-on: xcode-27
     timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build unsigned Debug app and tests with blank settings
+        run: bash scripts/ci_ios_build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-bundle
+          path: ${{ runner.temp }}/ios-tests.tar.gz
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Show toolchain and simulator runtime
-        run: |
-          xcodebuild -version
-          xcrun simctl list runtimes
-
-      - name: Build and run unit tests in parallel
-        shell: bash
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project 'Hanger Express.xcodeproj' \
-            -scheme 'Hanger Express Unit Tests' \
-            -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
-            -derivedDataPath "$RUNNER_TEMP/hangar-derived" \
-            -resultBundlePath "$RUNNER_TEMP/hangar-unit-tests.xcresult" \
-            -parallel-testing-enabled YES \
-            -maximum-parallel-testing-workers 2 \
-            -skip-testing:'Hanger ExpressTests/RSISecurityWebViewTests' \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/hangar-unit-tests.log"
-
-      - name: Upload test results and build log
+  test:
+    needs: build
+    name: ${{ matrix.suite }}
+    runs-on: xcode-27
+    # Include cold simulator startup and result uploads. Test deadlines stay in the suites.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, RSISecurityWebViewTests, WBCCUCheckoutScriptTests, EventRewardsTests]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-test-bundle
+          path: ${{ runner.temp }}
+      - name: Run offline tests on a fresh iPhone simulator
+        run: bash scripts/ci_ios_test.sh "${{ matrix.suite }}"
+      - name: Upload test results and log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-unit-test-results
+          name: ios-${{ matrix.suite }}-results
           path: |
-            ${{ runner.temp }}/hangar-unit-tests.xcresult
-            ${{ runner.temp }}/hangar-unit-tests.log
-          if-no-files-found: warn
-          retention-days: 14
-
-  webkit-tests:
-    runs-on: xcode-27
-    timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Show toolchain and simulator runtime
-        run: |
-          xcodebuild -version
-          xcrun simctl list runtimes
-
-      - name: Build and run offline WebKit boundary tests
-        shell: bash
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project 'Hanger Express.xcodeproj' \
-            -scheme 'Hanger Express Unit Tests' \
-            -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
-            -derivedDataPath "$RUNNER_TEMP/hangar-derived" \
-            -resultBundlePath "$RUNNER_TEMP/hangar-webkit-tests.xcresult" \
-            -parallel-testing-enabled YES \
-            -maximum-parallel-testing-workers 2 \
-            -only-testing:'Hanger ExpressTests/RSISecurityWebViewTests' \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/hangar-webkit-tests.log"
-
-      - name: Upload test results and build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-webkit-test-results
-          path: |
-            ${{ runner.temp }}/hangar-webkit-tests.xcresult
-            ${{ runner.temp }}/hangar-webkit-tests.log
+            ${{ runner.temp }}/${{ matrix.suite }}.xcresult
+            ${{ runner.temp }}/${{ matrix.suite }}.log
           if-no-files-found: warn
           retention-days: 14

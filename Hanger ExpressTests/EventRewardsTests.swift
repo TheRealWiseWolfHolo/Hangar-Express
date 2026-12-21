@@ -113,15 +113,31 @@ struct EventRewardsTests {
         #expect(clicks == [1])
     }
 
+    private func attachToWindow(_ calendar: LuminaliaCalendar) throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = try #require(scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first)
+        calendar.webView.frame = window.bounds
+        window.addSubview(calendar.webView)
+    }
+
     @Test func disabledPlaceholderIsNotACompletedCalendar() async throws {
         let calendar = LuminaliaCalendar()
-        defer { calendar.stop() }
+        try attachToWindow(calendar)
+        defer { calendar.stop(); calendar.webView.removeFromSuperview() }
         let covers = String(repeating: "<main class='reward-card reward-card--cover reward-card--disabled'></main>", count: 13)
         let html = """
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'">
         <div id="widget-026c1c71-92d6-467b-a0cc-b666eebb5d72">\(covers)</div>
         """
-        calendar.webView.loadHTMLString(html, baseURL: LuminaliaCalendar.url)
+        _ = try #require(calendar.webView.loadHTMLString(html, baseURL: LuminaliaCalendar.url))
+        // The four seconds below measure placeholder handling, not cold WebKit startup.
+        while calendar.webView.isLoading {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let disabled = try await calendar.webView.evaluateJavaScript(
+            "document.querySelectorAll('main.reward-card--disabled').length"
+        ) as? Int
+        try #require(disabled == 13)
         do {
             _ = try await calendar.waitForCalendar(timeout: .seconds(4))
             Issue.record("All-disabled placeholders must not be shown as a final result")
@@ -141,10 +157,7 @@ struct EventRewardsTests {
     @Test(arguments: [false, true])
     func offlineBrowserAndRealAccountCoordinator(refreshFails: Bool) async throws {
         let calendar = LuminaliaCalendar()
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = try #require(scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first)
-        calendar.webView.frame = window.bounds
-        window.addSubview(calendar.webView)
+        try attachToWindow(calendar)
         defer { calendar.stop(); calendar.webView.removeFromSuperview() }
         // Local HTML only. Block all remote resources, including connections.
         let html = """

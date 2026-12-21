@@ -105,15 +105,32 @@ behavior on a signed physical device. Live RSI sign-in and payments are not fixt
 
 ## CI and Release builds
 
-GitHub Actions runs the unit scheme and repository hygiene checks on pushes and
-pull requests. The iOS job uses the `xcode-27` runner and iOS 27.0, with two workers.
-It runs the offline WebKit suite in a separate job on a fresh runner, avoiding
-simulator reuse and contention with other main-actor fixtures. Both jobs retain
-their test time limits and run the full set of cases. WebKit cases run serially
-because they share the test host's visible view hierarchy. Cooldown tests compare
-stored deadlines with captured dates instead of assuming a fast runner.
-Logs and result bundles are retained for 14 days, including failed runs. Debug CI
-does not need private build settings or signing credentials.
+GitHub Actions compiles the unsigned Debug app and tests once on the
+`xcode-27` runner. The build script explicitly clears the five remote URL
+settings and the support address, checks the resulting Info.plist, and packages
+only the simulator app (including its test plug-in) and the test manifest.
+No private settings or signing credentials are required. The build artifact
+expires after one day.
+
+Four independent jobs use that bundle with `test-without-building` on fresh
+iPhone 17 simulators running iOS 27.0. Each boots its simulator before testing
+and uses a single simulator without parallel clones. Security, WBCCU checkout,
+and Event Rewards each run in their own job because they use WebKit. The unit
+job runs the rest of the scheme. Keep the matrix in `.github/workflows/ios-tests.yml`
+and the suite list in `scripts/ci_ios_test.sh` in sync. A job with no passing
+tests fails. Test logs and result bundles are retained for 14 days.
+
+To reproduce the CI split locally with Xcode selected and iOS 27.0 installed,
+run the following from the repository root. The script deletes only the
+simulator it creates for each job. Local results stay in the temporary folder.
+
+```sh
+export RUNNER_TEMP="$(mktemp -d)"
+bash scripts/ci_ios_build.sh
+for suite in unit RSISecurityWebViewTests WBCCUCheckoutScriptTests EventRewardsTests; do
+  bash scripts/ci_ios_test.sh "$suite" || break
+done
+```
 
 Normal Release builds require the six private settings listed in the
 [README](../README.md). Public settings stay blank. Missing or malformed support
