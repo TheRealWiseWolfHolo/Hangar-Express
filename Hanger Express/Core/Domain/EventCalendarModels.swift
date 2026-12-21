@@ -61,6 +61,21 @@ nonisolated struct StarCitizenEvent: Codable, Hashable, Sendable, Identifiable {
         AppLocalizer.string(title)
     }
 
+    var displaySummary: String {
+        let prefix = "Anticipated from the official "
+        let suffix = " window. CIG has not confirmed this occurrence."
+        if summary.hasPrefix(prefix), summary.hasSuffix(suffix) {
+            let content = summary.dropFirst(prefix.count).dropLast(suffix.count)
+            let parts = content.split(separator: " ", maxSplits: 1)
+            if parts.count == 2, parts[0].count == 4, Int(parts[0]) != nil {
+                return AppLocalizer.format(
+                    "Anticipated from the official %@ %@ window. CIG has not confirmed this occurrence.",
+                    String(parts[0]), AppLocalizer.string(String(parts[1])))
+            }
+        }
+        return AppLocalizer.string(summary)
+    }
+
     var isAnticipated: Bool {
         dateConfidence == .anticipated
     }
@@ -88,6 +103,7 @@ nonisolated struct StarCitizenEvent: Codable, Hashable, Sendable, Identifiable {
             displayTitle,
             organizer,
             summary,
+            displaySummary,
             location.name,
             location.city,
             location.region,

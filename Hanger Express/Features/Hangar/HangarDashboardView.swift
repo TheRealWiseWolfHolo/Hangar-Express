@@ -294,12 +294,14 @@ struct HangarDashboardView: View {
                         HangarBulkGiftConfirmationView(
                             appModel: appModel,
                             packageGroups: request.packageGroups,
+                            itemTranslator: itemTranslator,
                             onCompleted: completeBulkAction
                         )
                     case .reclaim:
                         HangarBulkMeltConfirmationView(
                             appModel: appModel,
                             packageGroups: request.packageGroups,
+                            itemTranslator: itemTranslator,
                             onCompleted: completeBulkAction
                         )
                     }
@@ -667,7 +669,7 @@ struct HangarDashboardView: View {
             )
             sharePicturePayload = HangarSharePicturePayload(fileURL: fileURL)
         } catch {
-            sharePictureError = HangarSharePictureError(message: error.localizedDescription)
+            sharePictureError = HangarSharePictureError(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -704,7 +706,7 @@ struct HangarDashboardView: View {
         } catch {
             photoSaveNotice = HangarPhotoSaveNotice(
                 title: AppLocalizer.string("Unable to Save Image"),
-                message: error.localizedDescription
+                message: AppLocalizer.errorDescription(error)
             )
         }
     }
@@ -1598,6 +1600,7 @@ struct HangarPackageDetailView: View {
                     HangarMeltConfirmationView(
                         appModel: appModel,
                         packageGroup: packageGroup,
+                        itemTranslator: itemTranslator,
                         onCompleted: {
                             presentedActionSheet = nil
                             dismiss()
@@ -1618,6 +1621,7 @@ struct HangarPackageDetailView: View {
                     HangarGiftConfirmationView(
                         appModel: appModel,
                         packageGroup: packageGroup,
+                        itemTranslator: itemTranslator,
                         onCompleted: {
                             presentedActionSheet = nil
                             dismiss()
@@ -1671,7 +1675,7 @@ struct HangarPackageDetailView: View {
             )
             sharePicturePayload = HangarSharePicturePayload(fileURL: fileURL)
         } catch {
-            sharePictureError = HangarSharePictureError(message: error.localizedDescription)
+            sharePictureError = HangarSharePictureError(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3334,6 +3338,7 @@ private struct HangarGiftConfirmationView: View {
 
     let appModel: AppModel
     let packageGroup: GroupedHangarPackage
+    let itemTranslator: HangarItemTranslator
     let onCompleted: @MainActor @Sendable () -> Void
 
     @State private var quantityToGift = 1
@@ -3362,14 +3367,14 @@ private struct HangarGiftConfirmationView: View {
     var body: some View {
         List {
             Section {
-                Text(package.title)
+                HangarTranslatedText(source: package.title, itemTranslator: itemTranslator)
                     .font(.headline)
 
                 if packageGroup.containsMultipleCopies {
                     LabeledContent("Copies Owned", value: "\(packageGroup.quantity)")
                 }
 
-                LabeledContent("Status", value: package.status)
+                LabeledContent("Status", value: CatalogDisplayText.text(package.status))
                 LabeledContent("Insurance", value: package.displayInsuranceText)
             } header: {
                 Text("Selected Item")
@@ -3430,7 +3435,7 @@ private struct HangarGiftConfirmationView: View {
                             Text("Gifting...")
                                 .fontWeight(.semibold)
                         } else {
-                            Text(quantityToGift == 1 ? "Gift Item" : "Gift \(quantityToGift) Items")
+                            Text(quantityToGift == 1 ? AppLocalizer.string("Gift Item") : AppLocalizer.format("Gift %lld Items", quantityToGift))
                                 .fontWeight(.semibold)
                         }
                         Spacer()
@@ -3493,7 +3498,7 @@ private struct HangarGiftConfirmationView: View {
             } catch {
                 await MainActor.run {
                     isGifting = false
-                    errorMessage = error.localizedDescription
+                    errorMessage = AppLocalizer.errorDescription(error)
                 }
             }
         }
@@ -3505,6 +3510,7 @@ private struct HangarBulkGiftConfirmationView: View {
 
     let appModel: AppModel
     let packageGroups: [GroupedHangarPackage]
+    let itemTranslator: HangarItemTranslator
     let onCompleted: @MainActor @Sendable () -> Void
 
     @State private var recipientName = ""
@@ -3528,7 +3534,7 @@ private struct HangarBulkGiftConfirmationView: View {
     var body: some View {
         List {
             Section {
-                HangarBulkSelectedPledgesSummaryView(packageGroups: packageGroups)
+                HangarBulkSelectedPledgesSummaryView(packageGroups: packageGroups, itemTranslator: itemTranslator)
             } header: {
                 Text("Selected Pledges")
             } footer: {
@@ -3633,7 +3639,7 @@ private struct HangarBulkGiftConfirmationView: View {
             } catch {
                 await MainActor.run {
                     isGifting = false
-                    errorMessage = error.localizedDescription
+                    errorMessage = AppLocalizer.errorDescription(error)
                 }
             }
         }
@@ -3666,6 +3672,8 @@ private struct GiftRecipientFields: View {
 
                 recipientEmail = pastedValue
             }
+            .labelStyle(.iconOnly)
+            .accessibilityLabel(Text("Paste recipient email"))
             .buttonBorderShape(.capsule)
             .controlSize(.small)
             .fixedSize()
@@ -3675,6 +3683,7 @@ private struct GiftRecipientFields: View {
 
 private struct HangarBulkSelectedPledgesSummaryView: View {
     let packageGroups: [GroupedHangarPackage]
+    let itemTranslator: HangarItemTranslator
 
     private var selectedPledgeCount: Int {
         packageGroups.reduce(0) { partialResult, packageGroup in
@@ -3691,7 +3700,7 @@ private struct HangarBulkSelectedPledgesSummaryView: View {
 
             ForEach(packageGroups) { packageGroup in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(packageGroup.representative.title)
+                    HangarTranslatedText(source: packageGroup.representative.title, itemTranslator: itemTranslator)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(2)
 
@@ -3793,7 +3802,7 @@ private struct RowCapabilityIcon: View {
             .foregroundStyle(foregroundColor)
             .frame(width: 20, height: 20)
         .accessibilityElement()
-        .accessibilityLabel(accessibilityLabel)
+        .accessibilityLabel(AppLocalizer.string(accessibilityLabel))
     }
 }
 
@@ -3802,6 +3811,7 @@ private struct HangarMeltConfirmationView: View {
 
     let appModel: AppModel
     let packageGroup: GroupedHangarPackage
+    let itemTranslator: HangarItemTranslator
     let onCompleted: @MainActor @Sendable () -> Void
 
     @State private var quantityToMelt = 1
@@ -3831,7 +3841,7 @@ private struct HangarMeltConfirmationView: View {
     }
 
     private var hasMetSquadron42Acknowledgement: Bool {
-        squadron42Acknowledgement.trimmingCharacters(in: .whitespacesAndNewlines) == "I understand"
+        squadron42Acknowledgement.trimmingCharacters(in: .whitespacesAndNewlines) == AppLocalizer.string("I understand")
     }
 
     private var requiresGiftableMeltAcknowledgement: Bool {
@@ -3841,7 +3851,7 @@ private struct HangarMeltConfirmationView: View {
     var body: some View {
         List {
             Section {
-                Text(package.title)
+                HangarTranslatedText(source: package.title, itemTranslator: itemTranslator)
                     .font(.headline)
 
                 if packageGroup.containsMultipleCopies {
@@ -3924,7 +3934,7 @@ private struct HangarMeltConfirmationView: View {
                             Text("Melting...")
                                 .fontWeight(.semibold)
                         } else {
-                            Text(quantityToMelt == 1 ? "Melt Item" : "Melt \(quantityToMelt) Items")
+                            Text(quantityToMelt == 1 ? AppLocalizer.string("Melt Item") : AppLocalizer.format("Melt %lld Items", quantityToMelt))
                                 .fontWeight(.semibold)
                         }
                         Spacer()
@@ -3997,7 +4007,7 @@ private struct HangarMeltConfirmationView: View {
             } catch {
                 await MainActor.run {
                     isMelting = false
-                    errorMessage = error.localizedDescription
+                    errorMessage = AppLocalizer.errorDescription(error)
                 }
             }
         }
@@ -4009,6 +4019,7 @@ private struct HangarBulkMeltConfirmationView: View {
 
     let appModel: AppModel
     let packageGroups: [GroupedHangarPackage]
+    let itemTranslator: HangarItemTranslator
     let onCompleted: @MainActor @Sendable () -> Void
 
     @State private var isMelting = false
@@ -4035,13 +4046,13 @@ private struct HangarBulkMeltConfirmationView: View {
     }
 
     private var hasMetSquadron42Acknowledgement: Bool {
-        squadron42Acknowledgement.trimmingCharacters(in: .whitespacesAndNewlines) == "I understand"
+        squadron42Acknowledgement.trimmingCharacters(in: .whitespacesAndNewlines) == AppLocalizer.string("I understand")
     }
 
     var body: some View {
         List {
             Section {
-                HangarBulkSelectedPledgesSummaryView(packageGroups: packageGroups)
+                HangarBulkSelectedPledgesSummaryView(packageGroups: packageGroups, itemTranslator: itemTranslator)
                 LabeledContent("Estimated Credit", value: estimatedCreditValue.usdString)
             } header: {
                 Text("Selected Pledges")
@@ -4174,7 +4185,7 @@ private struct HangarBulkMeltConfirmationView: View {
             } catch {
                 await MainActor.run {
                     isMelting = false
-                    errorMessage = error.localizedDescription
+                    errorMessage = AppLocalizer.errorDescription(error)
                 }
             }
         }
@@ -4315,7 +4326,7 @@ private struct HangarUpgradeTargetPickerView: View {
             isLoading = false
         } catch {
             isLoading = false
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 }
@@ -4555,7 +4566,7 @@ private struct HangarUpgradeConfirmationView: View {
             } catch {
                 await MainActor.run {
                     isApplying = false
-                    errorMessage = error.localizedDescription
+                    errorMessage = AppLocalizer.errorDescription(error)
                 }
             }
         }

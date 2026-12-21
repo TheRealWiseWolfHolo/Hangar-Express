@@ -849,26 +849,26 @@ enum RefreshDebugReportBuilder {
         }
 
         var sections: [String] = [
-            "Hangar Express Refresh Debug Report",
-            "Diagnostic Format: 2",
-            "Generated UTC: \(ISO8601DateFormatter().string(from: Date()))",
-            "Device time-zone offset seconds: \(TimeZone.current.secondsFromGMT())",
-            "Generated: \(Date().formatted(date: .complete, time: .standard))",
-            "App: \(appVersionIdentifier())",
-            "Device: \(UIDevice.current.model)",
-            "iOS: \(UIDevice.current.systemVersion)",
-            "Refresh Scope: \(scopeLabel(scope))"
+            AppLocalizer.string("Hangar Express Refresh Debug Report"),
+            AppLocalizer.string("Diagnostic Format: 2"),
+            AppLocalizer.format("Generated UTC: %@", ISO8601DateFormatter().string(from: Date())),
+            AppLocalizer.format("Device time-zone offset seconds: %lld", TimeZone.current.secondsFromGMT()),
+            AppLocalizer.format("Generated: %@", AppLocalizer.displayDateTimeWithSeconds(.now)),
+            AppLocalizer.format("App: %@", appVersionIdentifier()),
+            AppLocalizer.format("Device: %@", UIDevice.current.model),
+            AppLocalizer.format("iOS: %@", UIDevice.current.systemVersion),
+            AppLocalizer.format("Refresh Scope: %@", AppLocalizer.string(scopeLabel(scope)))
         ]
 
         if let trimmedErrorMessage, !trimmedErrorMessage.isEmpty {
             sections.append("")
-            sections.append("Visible Error")
+            sections.append(AppLocalizer.string("Visible Error"))
             sections.append(trimmedErrorMessage)
         }
 
         if !entries.isEmpty {
             sections.append("")
-            sections.append("Diagnostics")
+            sections.append(AppLocalizer.string("Diagnostics"))
             sections.append(contentsOf:
                 entries.map { entry in
                     let baseLine = "[\(entry.timestampLabel)] \(entry.level.rawValue) \(entry.stage)\n\(entry.summary)"

@@ -111,7 +111,7 @@ struct AccountView: View {
                     FleetToolsSection(
                         showsHeader: false,
                         disabledTools: appModel.session?.isReadOnly == true
-                            ? [.authorizedDevices, .resetCharacter]
+                            ? [.authorizedDevices, .resetCharacter, .eventRewards]
                             : [],
                         onReorderingChanged: { isReordering in
                             isToolReordering = isReordering
@@ -231,7 +231,9 @@ struct AccountView: View {
                 )
                 .presentationDetents([.medium, .large])
             }
-            .sheet(item: $presentedTool) { tool in
+            .sheet(item: $presentedTool, onDismiss: {
+                Task { await appModel.refreshAfterEventRewardsDismissal() }
+            }) { tool in
                 switch tool {
                 case .allShips:
                     AllShipsBrowserView(
@@ -253,6 +255,11 @@ struct AccountView: View {
                     AuthorizedDevicesView(appModel: appModel)
                 case .resetCharacter:
                     CharacterRepairView(appModel: appModel)
+                case .eventRewards:
+                    if let session = appModel.session {
+                        EventRewardsView(appModel: appModel, session: session)
+                            .id(session.id)
+                    }
                 case .eventCalendar:
                     EventCalendarView()
                 case .referrals:
@@ -815,7 +822,7 @@ private struct CharacterRepairView: View {
         } catch let error as SensitiveActionAuthorizationError where error.isCancellation {
             return
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 }
@@ -2024,7 +2031,7 @@ private struct AuthorizedDevicesView: View {
             errorMessage = nil
             isVerified = false
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
             isVerified = false
         }
     }
@@ -2044,7 +2051,7 @@ private struct AuthorizedDevicesView: View {
             verificationCode = ""
             isVerificationCodeFocused = true
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 
@@ -2065,7 +2072,7 @@ private struct AuthorizedDevicesView: View {
             isVerificationCodeFocused = false
             isVerified = true
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 
@@ -2091,7 +2098,7 @@ private struct AuthorizedDevicesView: View {
             requireFreshVerification()
         } catch {
             mutatingDeviceID = nil
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 
@@ -2312,7 +2319,7 @@ private struct LegacyAuthorizedDevicesView: View {
             errorMessage = nil
         } catch {
             if reportsErrors {
-                errorMessage = error.localizedDescription
+                errorMessage = AppLocalizer.errorDescription(error)
             }
         }
     }
@@ -2329,7 +2336,7 @@ private struct LegacyAuthorizedDevicesView: View {
             await loadDevices(showLoading: false, reportsErrors: false)
         } catch {
             isRemoving = false
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 
@@ -2353,7 +2360,7 @@ private struct LegacyAuthorizedDevicesView: View {
             await loadDevices(showLoading: false, reportsErrors: false)
         } catch {
             isRemoving = false
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 

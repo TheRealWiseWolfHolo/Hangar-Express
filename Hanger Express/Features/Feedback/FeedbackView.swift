@@ -73,7 +73,7 @@ struct FeedbackView: View {
                                     if let image = UIImage(data: attachment.data) {
                                         Image(uiImage: image).resizable().scaledToFit().frame(width: 56, height: 56)
                                     }
-                                    Text(attachment.filename)
+                                    Text(attachment.displayFilename)
                                 }
                             }.buttonStyle(.plain)
                             Spacer()
@@ -81,7 +81,7 @@ struct FeedbackView: View {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel(AppLocalizer.format("Remove %@", attachment.filename))
+                            .accessibilityLabel(AppLocalizer.format("Remove %@", attachment.displayFilename))
                         }
                     }
                     if !selectedPhotos.isEmpty {
@@ -123,7 +123,7 @@ struct FeedbackView: View {
                             Image(uiImage: image).resizable().scaledToFit().padding()
                         }
                     }
-                    .navigationTitle(attachment.filename).navigationBarTitleDisplayMode(.inline)
+                    .navigationTitle(attachment.displayFilename).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { previewScreenshot = nil } } }
                 }
             }
@@ -155,7 +155,7 @@ struct FeedbackView: View {
     private var deviceDetails: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown"
-        return "App: Hangar Express \(version) (\(build))\nDevice: \(UIDevice.current.model)\niOS: \(UIDevice.current.systemVersion)"
+        return AppLocalizer.format("App: Hangar Express %@ (%@)\nDevice: %@\niOS: %@", version, build, UIDevice.current.model, UIDevice.current.systemVersion)
     }
 
     private var draft: FeedbackEmailDraft {

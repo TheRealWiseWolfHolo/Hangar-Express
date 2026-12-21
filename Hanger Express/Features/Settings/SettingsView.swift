@@ -507,7 +507,7 @@ struct SettingsView: View {
             appModel.didRefreshHostedItemTranslationDictionary()
             cloudDictionaryRefreshState = .succeeded(.now)
         } catch {
-            cloudDictionaryRefreshState = .failed(error.localizedDescription)
+            cloudDictionaryRefreshState = .failed(AppLocalizer.errorDescription(error))
         }
     }
 

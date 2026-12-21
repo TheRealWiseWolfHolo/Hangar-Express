@@ -20,6 +20,15 @@ nonisolated struct FeedbackAttachment: Identifiable, Sendable {
     let filename: String
     let mimeType: String
     let data: Data
+
+    var displayFilename: String {
+        guard AppLocalizer.currentLocale.language.languageCode?.identifier == "zh" else { return filename }
+        if filename == "hangar-express-diagnostics.txt" { return "诊断日志.txt" }
+        if filename.hasPrefix("screenshot-"), let number = Int(filename.dropFirst(11).split(separator: ".").first ?? "") {
+            return AppLocalizer.format("Screenshot %lld", number) + ".jpg"
+        }
+        return filename
+    }
 }
 
 nonisolated struct FeedbackEmailDraft: Identifiable, Sendable {
@@ -46,12 +55,12 @@ nonisolated struct FeedbackEmailDraft: Identifiable, Sendable {
     }
 
     var emailBody: String {
-        var lines = [message.trimmingCharacters(in: .whitespacesAndNewlines), "", "---", "Included with this feedback:"]
+        var lines = [message.trimmingCharacters(in: .whitespacesAndNewlines), "", "---", AppLocalizer.string("Included with this feedback:")]
         if let deviceDetails { lines += [deviceDetails] }
-        else { lines += ["App and device details: Not included"] }
-        lines += ["Diagnostic log: " + (diagnosticReport == nil ? "Not included" : "Attached"),
-                  "Screenshots: \(screenshots.count)"]
-        if !attachments.isEmpty { lines += attachments.map { "Attachment: \($0.filename)" } }
+        else { lines += [AppLocalizer.string("App and device details: Not included")] }
+        lines += [AppLocalizer.format("Diagnostic log: %@", AppLocalizer.string(diagnosticReport == nil ? "Not included" : "Attached")),
+                  AppLocalizer.format("Screenshots: %lld", screenshots.count)]
+        if !attachments.isEmpty { lines += attachments.map { AppLocalizer.format("Attachment: %@", $0.displayFilename) } }
         return lines.joined(separator: "\n")
     }
 }
@@ -59,15 +68,15 @@ nonisolated struct FeedbackEmailDraft: Identifiable, Sendable {
 enum FeedbackDiagnosticsBuilder {
     static func build(auth: AuthenticationDiagnosticsStore, refresh: RefreshDiagnosticsStore,
                       secrets: [String], now: Date = .now) -> String {
-        var lines = ["Hangar Express diagnostic log", "Generated UTC: \(ISO8601DateFormatter().string(from: now))",
-                     "Sanitized authentication and refresh events. Review before sharing.", "", "Authentication events"]
-        if auth.entries.isEmpty { lines.append("No authentication events recorded.") }
+        var lines = [AppLocalizer.string("Hangar Express diagnostic log"), AppLocalizer.format("Generated UTC: %@", ISO8601DateFormatter().string(from: now)),
+                     AppLocalizer.string("Sanitized authentication and refresh events. Review before sharing."), "", AppLocalizer.string("Authentication events")]
+        if auth.entries.isEmpty { lines.append(AppLocalizer.string("No authentication events recorded.")) }
         for entry in auth.entries {
             lines.append(auth.redacted("[\(entry.timestampLabel)] \(entry.level.rawValue) \(entry.stage)\n\(entry.summary)"))
             if let detail = entry.detail { lines.append(auth.redacted(detail)) }
         }
-        lines += ["", "Refresh events"]
-        if refresh.entries.isEmpty { lines.append("No refresh events recorded.") }
+        lines += ["", AppLocalizer.string("Refresh events")]
+        if refresh.entries.isEmpty { lines.append(AppLocalizer.string("No refresh events recorded.")) }
         for entry in refresh.entries {
             lines.append(refresh.redacted("[\(entry.timestampLabel)] \(entry.level.rawValue) \(entry.stage)\n\(entry.summary)"))
             if let detail = entry.detail { lines.append(refresh.redacted(detail)) }

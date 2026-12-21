@@ -51,7 +51,6 @@ struct FleetView: View {
     private var allShipGroups: [GroupedFleetShip] { appModel.readyInventoryPresentation?.fleet ?? [] }
     @Environment(\.displayScale) private var displayScale
     @State private var searchText = ""
-    @State private var sortMode: SortMode = .manufacturer
     @State private var selectedShipGroup: GroupedFleetShip?
     @State private var transitionSourceResetToken = 0
     @State private var presentedPledgeSheet: FleetShipPledgeSheetContext?
@@ -60,6 +59,7 @@ struct FleetView: View {
     @Namespace private var shipCardTransitionNamespace
     @AppStorage(AppLanguage.storageKey) private var appLanguageRawValue = AppLanguage.system.rawValue
     @AppStorage("fleetDisplayMode") private var displayModeRawValue = DisplayMode.singleColumn.rawValue
+    @AppStorage("fleetSortMode") private var sortMode: SortMode = .manufacturer
     @State private var itemTranslationState = HangarItemTranslationViewState()
     @State private var translationService = OnDeviceHangarItemTranslationService.shared
     @State private var inventorySearchIndex: InventorySearchIndex?
@@ -631,6 +631,7 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
     case ccuChainCalculator
     case resetCharacter
     case eventCalendar
+    case eventRewards
     case referrals
 
     var id: Self { self }
@@ -649,6 +650,8 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
             return AppLocalizer.string("Character Repair")
         case .referrals:
             return AppLocalizer.string("Referrals")
+        case .eventRewards:
+            return AppLocalizer.string("Event Rewards")
         case .eventCalendar:
             return AppLocalizer.string("Event Calendar")
         }
@@ -668,6 +671,8 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
             return "person.crop.circle.badge.exclamationmark"
         case .referrals:
             return "person.2.badge.plus"
+        case .eventRewards:
+            return "gift.fill"
         case .eventCalendar:
             return "calendar.badge.clock"
         }
@@ -677,7 +682,7 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .wbccuDeals, .referrals:
             return true
-        case .allShips, .authorizedDevices, .ccuChainCalculator, .resetCharacter, .eventCalendar:
+        case .allShips, .authorizedDevices, .ccuChainCalculator, .resetCharacter, .eventCalendar, .eventRewards:
             return false
         }
     }
@@ -688,6 +693,7 @@ enum FleetTool: String, CaseIterable, Identifiable, Hashable {
             || self == .authorizedDevices
             || self == .ccuChainCalculator
             || self == .resetCharacter
+            || self == .eventRewards
             || self == .eventCalendar
             || self == .referrals
     }
@@ -1392,7 +1398,7 @@ struct AllShipsBrowserView: View {
             loadState = .loaded(items)
             selectedPriceRange = Self.priceBounds(for: items)
         } catch {
-            loadState = .failed(error.localizedDescription)
+            loadState = .failed(AppLocalizer.errorDescription(error))
         }
     }
 
@@ -1979,7 +1985,7 @@ private struct AllShipsAvailabilityPill: View {
     let title: String
 
     var body: some View {
-        Text(title)
+        Text(CatalogDisplayText.text(title))
             .font(.caption.weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.78)
@@ -2030,7 +2036,7 @@ private struct AllShipsMetadataRow: View {
 
             Spacer(minLength: 8)
 
-            Text(value)
+            Text(CatalogDisplayText.text(value))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.trailing)
@@ -2288,7 +2294,7 @@ private struct FleetShipHeroCard: View {
 
                         if let subtitle, !subtitle.isEmpty {
                             HangarTranslatedText(
-                                source: subtitle,
+                                source: CatalogDisplayText.text(subtitle),
                                 itemTranslator: itemTranslator,
                                 translatesColonSeparatedPhrasesIndividually: true
                             )
@@ -2439,7 +2445,7 @@ private struct FleetShipCompactCard: View {
 
                         if let subtitle, !subtitle.isEmpty {
                             HangarTranslatedText(
-                                source: subtitle,
+                                source: CatalogDisplayText.text(subtitle),
                                 itemTranslator: itemTranslator,
                                 translatesColonSeparatedPhrasesIndividually: true
                             )
@@ -2613,7 +2619,7 @@ struct FleetShipDetailView: View {
 
                         if detail.isUnavailable {
                             FleetShipUnavailableCard(
-                                message: detail.unavailableReason
+                                message: detail.unavailableReason.map { AppLocalizer.userFacingMessage($0, fallback: "Ship info unavailable for this variant.") }
                                     ?? AppLocalizer.string("Ship info unavailable for this variant.")
                             )
                         }
@@ -2681,7 +2687,7 @@ struct FleetShipDetailView: View {
             loadState = .loaded(detail)
         } catch {
             loadState = .failed(
-                AppLocalizer.format("Unable to load ship info right now. %@", error.localizedDescription)
+                AppLocalizer.format("Unable to load ship info right now. %@", AppLocalizer.errorDescription(error))
             )
         }
     }
@@ -2804,7 +2810,7 @@ private struct FleetShipDetailHeroCard: View {
                     VStack(alignment: .leading, spacing: 14) {
                         if let roleSummary, !roleSummary.isEmpty {
                             HangarTranslatedText(
-                                source: roleSummary,
+                                source: CatalogDisplayText.text(roleSummary),
                                 itemTranslator: itemTranslator,
                                 translatesColonSeparatedPhrasesIndividually: true
                             )
@@ -2820,7 +2826,7 @@ private struct FleetShipDetailHeroCard: View {
                             )
 
                             FleetShipDetailPill(
-                                title: detail?.size?.nilIfBlank ?? AppLocalizer.string("Size unavailable"),
+                                title: detail?.size.map(CatalogDisplayText.text)?.nilIfBlank ?? AppLocalizer.string("Size unavailable"),
                                 tint: Color.white.opacity(0.10)
                             )
                         }
@@ -2830,7 +2836,7 @@ private struct FleetShipDetailHeroCard: View {
 
                     if let status = detail?.inGameStatus?.nilIfBlank {
                         FleetShipDetailPill(
-                            title: status,
+                            title: CatalogDisplayText.text(status),
                             tint: Color.cyan.opacity(0.24)
                         )
                     }
@@ -2996,7 +3002,7 @@ private struct FleetShipSpecificationSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(section.title)
+                Text(CatalogDisplayText.text(section.title))
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white.opacity(0.9))
 
@@ -3043,7 +3049,7 @@ private struct FleetShipSpecificationItemRow: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let subtitle = item.subtitle?.nilIfBlank {
-                    Text(subtitle)
+                    Text(CatalogDisplayText.text(subtitle))
                         .font(.caption)
                         .foregroundStyle(Color.white.opacity(0.58))
                         .fixedSize(horizontal: false, vertical: true)
@@ -3268,7 +3274,7 @@ private struct FleetShipOverviewRow: View {
 
                 Spacer(minLength: 0)
 
-                Text(value)
+                Text(CatalogDisplayText.text(value))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.trailing)
@@ -3288,13 +3294,13 @@ private struct FleetShipSpecTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(item.label.uppercased())
+            Text(CatalogDisplayText.text(item.label).uppercased())
                 .font(.caption.weight(.semibold))
                 .tracking(1.5)
                 .foregroundStyle(Color.cyan.opacity(0.78))
 
             if let value = item.value.nilIfBlank {
-                Text(value)
+                Text(CatalogDisplayText.text(value))
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
@@ -3319,7 +3325,7 @@ private struct FleetShipTechnicalSectionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(section.title.uppercased())
+            Text(CatalogDisplayText.text(section.title).uppercased())
                 .font(.headline.weight(.semibold))
                 .foregroundStyle(Color.cyan.opacity(0.9))
 
@@ -3328,19 +3334,19 @@ private struct FleetShipTechnicalSectionCard: View {
                     let item = section.items[index]
                     if let value = item.value.nilIfBlank {
                         HStack(alignment: .firstTextBaseline, spacing: 14) {
-                            Text(item.label)
+                            Text(CatalogDisplayText.text(item.label))
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Color.white.opacity(0.72))
 
                             Spacer(minLength: 0)
 
-                            Text(value)
+                            Text(CatalogDisplayText.text(value))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.white.opacity(0.92))
                                 .multilineTextAlignment(.trailing)
                         }
                     } else {
-                        Text(item.label)
+                        Text(CatalogDisplayText.text(item.label))
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Color.white.opacity(0.8))
                     }

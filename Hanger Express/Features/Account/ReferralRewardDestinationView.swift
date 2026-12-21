@@ -18,7 +18,7 @@ struct ReferralRewardDestinationView: View {
                     ForEach(selection.groups) { group in
                         NavigationLink { detail(group) } label: {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(translator.translated(group.representative.title)).font(.headline)
+                                HangarTranslatedText(source: group.representative.title, itemTranslator: translator).font(.headline)
                                 Text(AppLocalizer.format("Pledge #%lld", group.representative.id))
                                     .font(.caption).foregroundStyle(.secondary)
                             }.padding(.vertical, 4)
@@ -31,7 +31,7 @@ struct ReferralRewardDestinationView: View {
                     Text(AppLocalizer.string("More than one saved Hangar entry matches this reward."))
                 }
             }
-            .navigationTitle(selection.title)
+            .navigationTitle(translator.translated(selection.title))
             .navigationBarTitleDisplayMode(.inline)
         }
         }

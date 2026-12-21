@@ -10,6 +10,21 @@ struct BenchmarkDashboardView: View {
         return count
     }
 
+    // SwiftUI may reconstruct this view while the current model is still alive.
+    // Reset the isolated suite once per launch, never during a consent flow.
+    private static let launchDefaults: UserDefaults = {
+        let defaults = UserDefaults(suiteName: "HangarExpress.OfflineBenchmark")!
+        let fleetRelaunch = ProcessInfo.processInfo.environment["HANGAR_FLEET_SORT_RELAUNCH"]
+        if fleetRelaunch != nil {
+            // The simulator can keep the menu presentation animation active during XCTest taps.
+            UIView.setAnimationsEnabled(false)
+        }
+        if fleetRelaunch != "1" {
+            defaults.removePersistentDomain(forName: "HangarExpress.OfflineBenchmark")
+        }
+        return defaults
+    }()
+
     @State private var appModel: AppModel
     @State private var authenticationPreview: AuthenticationFlowView?
     @State private var wbccuRefreshFixture = WBCCURefreshBenchmark()
@@ -24,11 +39,11 @@ struct BenchmarkDashboardView: View {
             avatarURL: base.avatarURL, primaryOrganization: AccountOrganization(name: "Explorer's Club", rank: nil),
             didRefreshPrimaryOrganization: true, storeCreditUSD: base.storeCreditUSD,
             totalSpendUSD: base.totalSpendUSD, referralStats: base.referralStats) : base
-        defaults = UserDefaults(suiteName: "HangarExpress.OfflineBenchmark")!
-        defaults.removePersistentDomain(forName: "HangarExpress.OfflineBenchmark")
+        defaults = Self.launchDefaults
         let usesChinese = (ProcessInfo.processInfo.environment["HANGAR_CCU_UI_FIXTURE"] == "1"
             && ProcessInfo.processInfo.environment["HANGAR_CCU_UI_CHINESE"] == "1")
             || ProcessInfo.processInfo.environment["HANGAR_TRANSLATION_MODEL_UI_FIXTURE"] != nil
+            || ProcessInfo.processInfo.environment["HANGAR_UI_CHINESE"] == "1"
         let language: AppLanguage = usesChinese ? .simplifiedChinese : .english
         defaults.set(language.rawValue, forKey: AppLanguage.storageKey)
         if ProcessInfo.processInfo.environment["HANGAR_TRANSLATION_MODEL_UI_FIXTURE"] != nil {
@@ -36,6 +51,9 @@ struct BenchmarkDashboardView: View {
         }
         AppLocalizer.updateCurrentLanguage(rawValue: language.rawValue)
         defaults.set("never", forKey: SyncPreferences.inventoryAutoRefreshIntervalKey)
+        if ProcessInfo.processInfo.environment["HANGAR_UI_CHINESE"] == "1" {
+            defaults.set(true, forKey: DisplayPreferences.hangarBulkSelectionKey)
+        }
         #if HANGAR_BENCHMARKS
         if ProcessInfo.processInfo.environment["HANGAR_PRIVACY_UI_FIXTURE"] == "1" {
             if ProcessInfo.processInfo.environment["HANGAR_PRIVACY_LOCKED_LAUNCH"] == "1" {
@@ -68,6 +86,20 @@ struct BenchmarkDashboardView: View {
         model.session = profileFixture
             ? workload.session.updatingProfile(handle: "PublicPilot", displayName: "pilot@example.invalid", avatarURL: nil)
             : workload.session
+        if ProcessInfo.processInfo.environment["HANGAR_UI_CHINESE"] == "1" {
+            model.session = UserSession(id: workload.session.id, handle: workload.session.handle,
+                displayName: workload.session.displayName, email: workload.session.email,
+                authMode: .developerPreview, notes: "Offline localization fixture",
+                credentials: .init(loginIdentifier: "pilot@example.invalid", password: "offline-fixture"),
+                cookies: [], createdAt: workload.session.createdAt)
+        }
+        #if HANGAR_BENCHMARKS
+        if ProcessInfo.processInfo.environment["HANGAR_REWARDS_FIXTURE"] == "1" {
+            model.session = UserSession(id: workload.session.id, handle: "OfflinePilot",
+                displayName: "OfflinePilot", email: "pilot@example.invalid", authMode: .rsiNativeLogin,
+                notes: "Offline rewards fixture", credentials: nil, cookies: [], createdAt: .now)
+        }
+        #endif
         model.savedSessions = [workload.session]
         model.loadState = .loaded(snapshot)
         _appModel = State(initialValue: model)
@@ -92,6 +124,8 @@ struct BenchmarkDashboardView: View {
     private var reviewedContent: some View {
         if let authenticationPreview {
             authenticationPreview
+        } else if ProcessInfo.processInfo.environment["HANGAR_FLEET_SORT_RELAUNCH"] != nil {
+            FleetView(appModel: appModel, snapshot: snapshot)
         } else if ProcessInfo.processInfo.environment["HANGAR_WBCCU_REFRESH_FIXTURE"] != nil {
             WBCCUDealsView(appModel: appModel, reloadToken: nil, catalogLoader: { [fixture = wbccuRefreshFixture] force in
                 try await fixture.catalog(forceRefresh: force)

@@ -356,7 +356,7 @@ nonisolated struct HangarItemTranslator: Equatable, Sendable {
     func hangarLogUpgradeSummary(for context: HangarLogUpgradeContext) -> String? {
         if let sourceShipName = context.sourceShipName,
            let targetShipName = context.targetShipName {
-            return "\(translated(sourceShipName)) to \(translated(targetShipName))"
+            return AppLocalizer.format("%@ to %@", translated(sourceShipName), translated(targetShipName))
         }
 
         if let targetShipName = context.targetShipName {

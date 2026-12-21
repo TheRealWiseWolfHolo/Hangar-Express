@@ -29,6 +29,42 @@ enum AppLocalizer {
         String(format: string(key), locale: currentLocale, arguments: arguments)
     }
 
+    nonisolated static var usesChinese: Bool {
+        currentLocale.language.languageCode?.identifier == "zh"
+    }
+
+    /// Keep service/debug text out of the primary localized error message.
+    /// The caller retains the original error for diagnostics.
+    nonisolated static func userFacingMessage(
+        _ message: String,
+        fallback: String = "The operation could not be completed. Please try again."
+    ) -> String {
+        guard usesChinese else { return message }
+        let localized = string(message)
+        if localized != message || message.range(of: "\\p{Han}", options: .regularExpression) != nil {
+            return localized
+        }
+        return string(fallback)
+    }
+
+    nonisolated static func errorDescription(_ error: Error) -> String {
+        let description = error.localizedDescription
+        guard usesChinese else { return description }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            let key: String
+            switch nsError.code {
+            case NSURLErrorCancelled: key = "The request was cancelled."
+            case NSURLErrorTimedOut: key = "The network request timed out. Please try again."
+            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost:
+                key = "The network connection is unavailable. Check your connection and try again."
+            default: key = "The network request failed. Check your connection and try again."
+            }
+            return string(key)
+        }
+        return userFacingMessage(description)
+    }
+
     nonisolated static func displayDate(_ date: Date) -> String {
         if usesChineseDateFormat {
             return fixedDateFormatter(format: "yyyy/MM/dd").string(from: date)

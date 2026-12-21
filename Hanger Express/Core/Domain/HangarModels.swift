@@ -853,7 +853,7 @@ nonisolated struct HangarLogUpgradeContext: Hashable, Sendable, Codable {
 
     var summaryText: String? {
         if let sourceShipName, let targetShipName {
-            return "\(sourceShipName) to \(targetShipName)"
+            return AppLocalizer.format("%@ to %@", sourceShipName, targetShipName)
         }
 
         if let targetShipName {

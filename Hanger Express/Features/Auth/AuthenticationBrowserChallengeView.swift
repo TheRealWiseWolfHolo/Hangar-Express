@@ -26,7 +26,7 @@ struct AuthenticationBrowserChallengeView: View {
                 manualFinishRequestID: manualFinishRequestID,
                 onAuthenticationAttempt: onAuthenticationAttempt,
                 onManualFinishResult: { message in
-                    manualFinishMessage = message
+                    manualFinishMessage = message.map { AppLocalizer.userFacingMessage($0, fallback: "Finish signing in on the RSI page, then tap Finished Login again. If it still fails, reopen the sign-in browser.") }
                 },
             )
             .id(challenge.id)
@@ -50,7 +50,7 @@ struct AuthenticationBrowserChallengeView: View {
             }
             .safeAreaInset(edge: .top) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(challenge.message)
+                    Text(AppLocalizer.userFacingMessage(challenge.message, fallback: "Finish signing in on the RSI page, then tap Finished Login again. If it still fails, reopen the sign-in browser."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 

@@ -395,7 +395,7 @@ struct CCUUpgradeCalculatorView: View {
         } catch {
             exportNotice = CCUCalculationExportNotice(
                 title: AppLocalizer.string("Unable to Save Image"),
-                message: error.localizedDescription
+                message: AppLocalizer.errorDescription(error)
             )
         }
     }
@@ -413,7 +413,7 @@ struct CCUUpgradeCalculatorView: View {
         } catch {
             exportNotice = CCUCalculationExportNotice(
                 title: AppLocalizer.string("Unable to Share Image"),
-                message: error.localizedDescription
+                message: AppLocalizer.errorDescription(error)
             )
         }
     }
@@ -510,7 +510,7 @@ struct CCUUpgradeCalculatorView: View {
             )
             reconcileSelections(with: ships)
         } catch {
-            loadState = .failed(error.localizedDescription)
+            loadState = .failed(AppLocalizer.errorDescription(error))
         }
     }
 

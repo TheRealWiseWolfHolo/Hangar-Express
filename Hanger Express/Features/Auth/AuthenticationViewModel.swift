@@ -311,7 +311,7 @@ enum AuthenticationDebugFormatter {
         let message = preferredMessage(for: error, debugDetails: debugDetails)
 
         return AuthenticationErrorPresentation(
-            message: DiagnosticPrivacy.text(message),
+            message: DiagnosticPrivacy.text(AppLocalizer.userFacingMessage(message, fallback: "RSI sign-in could not be completed. Please try again.")),
             debugDetails: debugDetails == message ? nil : DiagnosticPrivacy.text(debugDetails)
         )
     }

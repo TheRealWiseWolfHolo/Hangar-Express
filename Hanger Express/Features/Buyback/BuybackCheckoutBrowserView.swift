@@ -99,7 +99,7 @@ struct RSICheckoutBrowserView: View {
         if trimmedMessage.hasPrefix("[") {
             timestampedMessage = trimmedMessage
         } else {
-            timestampedMessage = "[\(Date().formatted(date: .omitted, time: .standard))] \(trimmedMessage)"
+            timestampedMessage = "[\(Date().formatted(Date.FormatStyle(date: .omitted, time: .standard).locale(AppLocalizer.currentLocale)))] \(trimmedMessage)"
         }
 
         automationLogs.append(timestampedMessage)
@@ -125,6 +125,13 @@ private struct CheckoutAutomationLogPanel: View {
 
                 Spacer()
 
+                Button {
+                    DiagnosticPrivacy.copy(logs.joined(separator: "\n"))
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .accessibilityLabel(Text("Copy Logs"))
+
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -136,7 +143,7 @@ private struct CheckoutAutomationLogPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(logs.enumerated()), id: \.offset) { entry in
-                            Text(entry.element)
+                            Text(AppLocalizer.usesChinese ? AppLocalizer.string(CheckoutAutomationPresentation.statusKey(for: entry.element)) : entry.element)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)

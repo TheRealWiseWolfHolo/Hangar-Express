@@ -1,1 +1,3 @@
 "NSFaceIDUsageDescription" = "机库通使用面容 ID 解锁应用，并确认回收或赠送等不可撤销的 RSI 账户操作。";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "仅当您选择添加到日历时，机库通才会将活动添加到您的日历。";
+"NSPhotoLibraryAddUsageDescription" = "仅当您选择存储到照片时，机库通才会将 CCU 计算或机库分享图片存入您的照片图库。";

@@ -625,6 +625,17 @@ final class LiveHangarRepository: HangarRepository {
         )
     }
 
+    // Opening a newly claimed gift only needs recent pledges. Leave the saved
+    // inventory and its refresh cursor untouched until Event Rewards closes.
+    func recentEventRewards(for session: UserSession) async throws -> [HangarPackage] {
+        try validate(session: session)
+        let client = RSIAccountHTTPPageClient(cookies: session.cookies)
+        let page = try await client.fetchPledgePage(page: 1, pageSize: pledgePageSize)
+        guard !page.accessDenied else { throw RewardError.session }
+        let rewards = page.items.filter { ($0.id ?? 0) > 0 && RewardBatch.matchedDay(title: $0.title) != nil }
+        return try await inventoryNormalizer.hangar(rewards, catalog: nil).packages
+    }
+
     func fetchBuybackDetails(for session: UserSession, pledge: BuybackPledge) async throws -> BuybackPledgeDetails {
         if session.authMode == .developerPreview {
             return try await previewRepository.fetchBuybackDetails(for: session, pledge: pledge)

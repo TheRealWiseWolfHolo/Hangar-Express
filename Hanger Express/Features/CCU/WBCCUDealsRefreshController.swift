@@ -58,9 +58,9 @@ final class WBCCUDealsRefreshController {
                     return
                 }
                 if case .loaded = self.loadState {
-                    self.refreshErrorMessage = error.localizedDescription
+                    self.refreshErrorMessage = AppLocalizer.errorDescription(error)
                 } else {
-                    self.loadState = .failed(error.localizedDescription)
+                    self.loadState = .failed(AppLocalizer.errorDescription(error))
                 }
             }
         }

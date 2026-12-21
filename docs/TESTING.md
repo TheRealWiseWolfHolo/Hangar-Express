@@ -53,6 +53,7 @@ Background fakes share mutable data through locks or actors.
 | Browser security | Origins, cookies, redirects, typed messages, stale callbacks, real offline WebKit |
 | Diagnostics | Redaction, bounds, error chains, missing metrics, cancellation |
 | Feedback | Optional-data exclusion, private recipient validation, image metadata, attachment contents |
+| Localization | Bundled action warnings and format arguments, Chinese permissions, catalog terminology with preserved names/numbers, checkout warning precedence |
 | Referrals and profile | Counts, rewards, package matching, and game-license contents |
 
 Tests that simulate ignored cancellation wait for the actual worker to finish.
@@ -213,3 +214,36 @@ fallback, including the difference between no organization and missing data.
 Account refresh repairs an email display name even when the saved handle already
 matches, preserving the session ID, account key and credentials. The offline
 Account UI fixture shows the dashboard display name and organization.
+
+The offline Chinese checks `testChineseSettingsLocalization`,
+`testChineseFeedbackLocalization`, and `testChineseHangarBulkActionLocalization` use `HANGAR_UI_CHINESE` in the opt-in
+benchmark host. Only this fixture seeds synthetic credentials and enables multi-select.
+They open confirmation sheets and leave before authentication or submission. Normal
+fixtures and shipping startup do not enable it. Chinese error summaries preserve the
+original technical error in the existing diagnostic path where one is collected.
+
+### Event Rewards
+
+Use the EventRewardsTests suite for the local WebKit calendar, account operation
+guards, refresh sequencing and error handling. The HTML fixture has a restrictive
+content security policy and no network resources. The official URL is the base
+URL for local HTML. No account cookies are installed.
+
+PerformanceUITests/testOfflineEventRewards uses the UI benchmark scheme, an
+isolated account with no cookies, local HTML and the preview repository. It covers
+the Chinese acknowledgement, cancellation, individual claim progress and the remaining Claim All count. The unit suite verifies that individual and batch claims in one visit trigger one Hangar refresh on dismissal, including refresh failures.
+The simulator uses a bundled image stand-in for claimed gifts and checks that the
+Day 5 name appears only after redemption. It opens the new gift before any
+Hangar refresh, returns to the same calendar and claims the remaining four
+fixture gifts. Reloading the fixture would reset that count to five.
+In the live app, opening an unmatched gift checks the first page of recent
+pledges without saving inventory. Only a unique event and day match opens the
+Hangar item. The calendar picture and name remain available for delayed gifts.
+Local WebKit tests verify matching
+popup days, unopened cards, and artwork URL restrictions. The
+HANGAR_REWARDS_FIXTURE path is excluded from normal Release builds.
+
+Opening the real tool does not click any gift. Confirming even a single day in
+a normal build submits a real redemption. Never use a live account for automated
+tests. If RSI changes its widget or an operation is uncertain, stop and check the
+official calendar. Check account review before further claims.

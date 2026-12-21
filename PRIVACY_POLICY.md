@@ -30,6 +30,12 @@ App Lock starts off. It does not cancel account operations already submitted.
 The app does not automatically send your RSI password, cookies, full hangar,
 purchase history, or saved account snapshot to the developer.
 
+Event Rewards stores acknowledgement of its browser automation notice locally
+using a hashed account identifier and notice version. Opening the Luminalia calendar
+loads RSI in a temporary browser using the selected account’s session cookies.
+Once you confirm a selection, the app clicks eligible gift cards on RSI’s page
+and refreshes your Hangar once when you close Event Rewards if at least one gift was claimed.
+
 ## Network services
 
 - **RSI and Cloud Imperium:** sign-in, account data, and actions you request.
