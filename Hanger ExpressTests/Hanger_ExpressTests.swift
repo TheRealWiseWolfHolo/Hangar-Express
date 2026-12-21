@@ -5816,13 +5816,16 @@ struct Hanger_ExpressTests {
             lastSyncedAt: Date(timeIntervalSince1970: 906)
         )
 
+        let repository = FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+        let response = repository.holdHangarRefresh(removing: [meltedPackage.id])
+        defer { Task { await response.open() } }
         let appModel = AppModel(
             environment: makeTestAppEnvironment(
                 sessionStore: FakeSessionStore(
                     storedSnapshot: StoredSessionsSnapshot(activeSession: session, savedSessions: [session])
                 ),
                 snapshotStore: FakeSnapshotStore(snapshot: cachedSnapshot),
-                hangarRepository: FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+                hangarRepository: repository
             )
         )
         appModel.session = session
@@ -5832,7 +5835,6 @@ struct Hanger_ExpressTests {
         let packageGroup = try #require([meltedPackage].groupedForInventoryDisplay.first)
 
         try await appModel.melt(packageGroup: packageGroup, quantity: 1)
-        await Task.yield()
 
         let updatedSnapshot = try #require(appModel.snapshot)
         #expect(updatedSnapshot.packages.map(\.id) == [survivingPackage.id])
@@ -5841,7 +5843,9 @@ struct Hanger_ExpressTests {
         #expect(appModel.refreshProgress == nil)
         #expect(!appModel.isRefreshing)
 
-        await appModel.refresh(scope: .hangar)
+        await response.open()
+        await appModel.waitForAccountOperationJobs()
+        #expect(repository.invocationLog().contains("hangar-partial"))
     }
 
     @Test func bulkMeltRemovesAllSelectedPledgesAndSubmitsAllIDs() async throws {
@@ -5872,6 +5876,8 @@ struct Hanger_ExpressTests {
             lastSyncedAt: Date(timeIntervalSince1970: 908)
         )
         let repository = FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+        let response = repository.holdHangarRefresh(removing: [firstPackage.id, secondPackage.id])
+        defer { Task { await response.open() } }
         let appModel = AppModel(
             environment: makeTestAppEnvironment(
                 sessionStore: FakeSessionStore(
@@ -5888,11 +5894,14 @@ struct Hanger_ExpressTests {
         let packageGroups = [firstPackage, secondPackage].groupedForInventoryDisplay
 
         try await appModel.melt(packageGroups: packageGroups)
-        await Task.yield()
 
         let updatedSnapshot = try #require(appModel.snapshot)
         #expect(updatedSnapshot.packages.isEmpty)
         #expect(await repository.meltRequests() == [[firstPackage.id, secondPackage.id]])
+
+        await response.open()
+        await appModel.waitForAccountOperationJobs()
+        #expect(repository.invocationLog().contains("hangar-partial"))
     }
 
     @Test func bulkGiftRejectsSelectionWhenAnySelectedPledgeCannotBeGifted() async throws {
@@ -6215,13 +6224,16 @@ struct Hanger_ExpressTests {
             lastSyncedAt: Date(timeIntervalSince1970: 908)
         )
 
+        let repository = FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+        let response = repository.holdHangarRefresh(removing: [upgradePackage.id])
+        defer { Task { await response.open() } }
         let appModel = AppModel(
             environment: makeTestAppEnvironment(
                 sessionStore: FakeSessionStore(
                     storedSnapshot: StoredSessionsSnapshot(activeSession: session, savedSessions: [session])
                 ),
                 snapshotStore: FakeSnapshotStore(snapshot: cachedSnapshot),
-                hangarRepository: FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+                hangarRepository: repository
             )
         )
         appModel.session = session
@@ -6238,7 +6250,6 @@ struct Hanger_ExpressTests {
         )
 
         try await appModel.applyUpgrade(packageGroup: packageGroup, target: target)
-        await Task.yield()
 
         let updatedSnapshot = try #require(appModel.snapshot)
         #expect(updatedSnapshot.packages.map(\.id) == [targetPackage.id])
@@ -6247,7 +6258,9 @@ struct Hanger_ExpressTests {
         #expect(appModel.refreshProgress == nil)
         #expect(!appModel.isRefreshing)
 
-        await appModel.refresh(scope: .hangar)
+        await response.open()
+        await appModel.waitForAccountOperationJobs()
+        #expect(repository.invocationLog().contains("hangar-partial"))
     }
 
     @Test func refreshFailureKeepsCachedSnapshotVisibleWhenRefreshFails() async throws {
