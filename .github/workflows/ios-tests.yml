@@ -36,7 +36,8 @@ jobs:
     needs: build
     name: ${{ matrix.suite }}
     runs-on: xcode-27
-    timeout-minutes: 20
+    # Include cold simulator startup and result uploads. Test deadlines stay in the suites.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
