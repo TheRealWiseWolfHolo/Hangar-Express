@@ -182,7 +182,7 @@ struct AuthenticationFlowView: View {
     private var statusMessages: some View {
         if let noticeMessage = viewModel.noticeMessage {
             AuthenticationStatusBanner(
-                message: noticeMessage,
+                message: AppLocalizer.userFacingMessage(noticeMessage, fallback: "Sign in again to continue using this account."),
                 systemImage: "info.circle.fill",
                 tint: .orange,
                 onCopy: copyAuthDebugReport
@@ -494,7 +494,7 @@ struct AuthenticationFlowView: View {
                             guard let code = strings.first else { return }
                             viewModel.updateVerificationCode(code)
                         }
-                        .labelStyle(.titleOnly)
+                        .labelStyle(.iconOnly)
                         .controlSize(.small)
                         .buttonBorderShape(.capsule)
                         .tint(.accentColor)
@@ -943,44 +943,44 @@ private enum AuthenticationDebugReportBuilder {
     ) -> String {
         var lines: [String] = []
 
-        lines.append("Hangar Express Auth Debug Report")
-        lines.append("Generated: \(timestampFormatter.string(from: .now))")
-        lines.append("App: \(appVersionLabel)")
-        lines.append("Device: \(deviceLabel)")
-        lines.append("iOS: \(UIDevice.current.systemVersion)")
-        lines.append("Login Step: \(stepLabel(for: step))")
-        lines.append("Login Identifier: \(maskedIdentifier(loginIdentifier))")
-        lines.append("Remember Me: \(rememberMe)")
-        lines.append("Show Full Auth Errors: \(showsFullErrors)")
-        lines.append("Browser Challenge Visible: \(browserChallengeIsPresented)")
-        lines.append("Sign-In Route: launcher-api")
-        lines.append("Recaptcha Helper Preparing: \(helperIsPreparing)")
-        lines.append("Recaptcha Helper Status: \(helperStatusMessage)")
-        lines.append("Recaptcha Helper Browser-Assisted Fallback: \(helperPrefersBrowserAssistedLogin)")
+        lines.append(AppLocalizer.string("Hangar Express Auth Debug Report"))
+        lines.append(AppLocalizer.format("Generated: %@", timestampFormatter.string(from: .now)))
+        lines.append(AppLocalizer.format("App: %@", appVersionLabel))
+        lines.append(AppLocalizer.format("Device: %@", deviceLabel))
+        lines.append(AppLocalizer.format("iOS: %@", UIDevice.current.systemVersion))
+        lines.append(AppLocalizer.format("Login Step: %@", AppLocalizer.string(stepLabel(for: step))))
+        lines.append(AppLocalizer.format("Login Identifier: %@", maskedIdentifier(loginIdentifier)))
+        lines.append(AppLocalizer.format("Remember Me: %@", AppLocalizer.string(rememberMe ? "Yes" : "No")))
+        lines.append(AppLocalizer.format("Show Full Auth Errors: %@", AppLocalizer.string(showsFullErrors ? "Yes" : "No")))
+        lines.append(AppLocalizer.format("Browser Challenge Visible: %@", AppLocalizer.string(browserChallengeIsPresented ? "Yes" : "No")))
+        lines.append(AppLocalizer.format("Sign-In Route: %@", "launcher-api"))
+        lines.append(AppLocalizer.format("Recaptcha Helper Preparing: %@", AppLocalizer.string(helperIsPreparing ? "Yes" : "No")))
+        lines.append(AppLocalizer.format("Recaptcha Helper Status: %@", helperStatusMessage))
+        lines.append(AppLocalizer.format("Recaptcha Helper Browser-Assisted Fallback: %@", AppLocalizer.string(helperPrefersBrowserAssistedLogin ? "Yes" : "No")))
 
         if let noticeMessage, !noticeMessage.isEmpty {
             lines.append("")
-            lines.append("Notice")
+            lines.append(AppLocalizer.string("Notice"))
             lines.append(noticeMessage)
         }
 
         if let errorMessage, !errorMessage.isEmpty {
             lines.append("")
-            lines.append("Visible Error")
+            lines.append(AppLocalizer.string("Visible Error"))
             lines.append(errorMessage)
         }
 
         if let errorDebugDetails, !errorDebugDetails.isEmpty {
             lines.append("")
-            lines.append("Expanded Error Details")
+            lines.append(AppLocalizer.string("Expanded Error Details"))
             lines.append(errorDebugDetails)
         }
 
         lines.append("")
-        lines.append("Diagnostics")
+        lines.append(AppLocalizer.string("Diagnostics"))
 
         if diagnostics.isEmpty {
-            lines.append("No auth diagnostics were recorded in this session.")
+            lines.append(AppLocalizer.string("No auth diagnostics were recorded in this session."))
         } else {
             for entry in diagnostics {
                 lines.append("[\(entry.timestampLabel)] \(entry.level.rawValue) \(entry.stage)")
@@ -1042,7 +1042,7 @@ private enum AuthenticationDebugReportBuilder {
     private static func maskedIdentifier(_ value: String) -> String {
         let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedValue.isEmpty else {
-            return "Empty"
+            return AppLocalizer.string("Empty")
         }
 
         guard let atIndex = trimmedValue.firstIndex(of: "@") else {

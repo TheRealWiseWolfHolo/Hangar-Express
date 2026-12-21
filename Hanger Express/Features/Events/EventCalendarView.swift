@@ -261,7 +261,7 @@ struct EventCalendarView: View {
             feed = try await client.refresh()
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AppLocalizer.errorDescription(error)
         }
     }
 }
@@ -501,7 +501,7 @@ private struct EventCalendarDetailView: View {
                     )
 
                     if !event.summary.isEmpty {
-                        Text(event.summary)
+                        Text(event.displaySummary)
                             .font(.body)
                             .foregroundStyle(.secondary)
                     }
@@ -611,15 +611,15 @@ private struct EventCalendarDetailView: View {
             calendarEvent.isAllDay = event.schedule.isAllDay
             calendarEvent.location = event.location.formattedAddress ?? event.location.name
             calendarEvent.notes = event.isAnticipated
-                ? "\(AppLocalizer.string("Based on last year’s official dates. CIG has not confirmed this date."))\n\n\(event.summary)"
-                : event.summary
+                ? "\(AppLocalizer.string("Based on last year’s official dates. CIG has not confirmed this date."))\n\n\(event.displaySummary)"
+                : event.displaySummary
             calendarEvent.url = event.sourceURL
             calendarEvent.calendar = store.defaultCalendarForNewEvents
             try store.save(calendarEvent, span: .thisEvent, commit: true)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             calendarMessage = AppLocalizer.string("Event added to Calendar.")
         } catch {
-            calendarMessage = error.localizedDescription
+            calendarMessage = AppLocalizer.errorDescription(error)
         }
     }
 }

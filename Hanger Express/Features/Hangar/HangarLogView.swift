@@ -882,12 +882,12 @@ private struct HangarLogDiagnosticsView: View {
 
         if let errorMessage,
            !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            sections.append("Last Error")
+            sections.append(AppLocalizer.string("Last Error"))
             sections.append(errorMessage)
         }
 
         if !entries.isEmpty {
-            sections.append("Refresh Logs")
+            sections.append(AppLocalizer.string("Refresh Logs"))
             sections.append(
                 entries.map { entry in
                     let base = "[\(entry.timestampLabel)] \(entry.level.rawValue) \(entry.stage)\n\(entry.summary)"
@@ -1023,10 +1023,10 @@ private struct HangarLogRow: View {
         case .created:
             var parts: [String] = []
             if let operatorName = entry.operatorName {
-                parts.append("Created by \(operatorName)")
+                parts.append(AppLocalizer.format("Created by %@", operatorName))
             }
             if let orderCode = entry.orderCode {
-                parts.append("Order #\(orderCode)")
+                parts.append(AppLocalizer.format("Order #%@", orderCode))
             }
             if let priceUSD = entry.priceUSD {
                 parts.append(priceUSD.usdString)
@@ -1035,7 +1035,7 @@ private struct HangarLogRow: View {
         case .reclaimed:
             var parts: [String] = []
             if let operatorName = entry.operatorName {
-                parts.append("Melted by \(operatorName)")
+                parts.append(AppLocalizer.format("Melted by %@", operatorName))
             }
             if let priceUSD = entry.priceUSD {
                 parts.append(priceUSD.usdString)
@@ -1044,7 +1044,7 @@ private struct HangarLogRow: View {
         case .consumed:
             var parts: [String] = []
             if let sourcePledgeID = entry.sourcePledgeID {
-                parts.append("Consumed on pledge #\(sourcePledgeID)")
+                parts.append(AppLocalizer.format("Consumed on pledge #%@", sourcePledgeID))
             }
             if let priceUSD = entry.priceUSD {
                 parts.append(priceUSD.usdString)
@@ -1056,29 +1056,29 @@ private struct HangarLogRow: View {
                 parts.append(upgradeSummary)
             }
             if let sourcePledgeID = entry.sourcePledgeID {
-                parts.append("Upgrade from pledge #\(sourcePledgeID)")
+                parts.append(AppLocalizer.format("Upgrade from pledge #%@", sourcePledgeID))
             }
             if upgradeContext.flatMap({ itemTranslator.hangarLogUpgradeSummary(for: $0) }) == nil,
                let reason = entry.reason {
                 parts.append(itemTranslator.translated(reason))
             }
             if let priceUSD = entry.priceUSD {
-                parts.append("New value \(priceUSD.usdString)")
+                parts.append(AppLocalizer.format("New value %@", priceUSD.usdString))
             }
             return joined(parts)
         case .buyback:
             var parts: [String] = []
             if let operatorName = entry.operatorName {
-                parts.append("Bought back by \(operatorName)")
+                parts.append(AppLocalizer.format("Bought back by %@", operatorName))
             }
             if let orderCode = entry.orderCode {
-                parts.append("Order #\(orderCode)")
+                parts.append(AppLocalizer.format("Order #%@", orderCode))
             }
             return joined(parts)
         case .gift:
             var parts: [String] = []
             if let operatorName = entry.operatorName {
-                parts.append("Gifted to \(operatorName)")
+                parts.append(AppLocalizer.format("Gifted to %@", operatorName))
             }
             if let priceUSD = entry.priceUSD {
                 parts.append(priceUSD.usdString)
@@ -1087,7 +1087,7 @@ private struct HangarLogRow: View {
         case .giftClaimed:
             var parts: [String] = []
             if let operatorName = entry.operatorName {
-                parts.append("Claimed by \(operatorName)")
+                parts.append(AppLocalizer.format("Claimed by %@", operatorName))
             }
             if let priceUSD = entry.priceUSD {
                 parts.append(priceUSD.usdString)
@@ -1096,7 +1096,7 @@ private struct HangarLogRow: View {
         case .giftCancelled:
             var parts: [String] = []
             if let operatorName = entry.operatorName {
-                parts.append("Cancelled by \(operatorName)")
+                parts.append(AppLocalizer.format("Cancelled by %@", operatorName))
             }
             if let priceUSD = entry.priceUSD {
                 parts.append(priceUSD.usdString)
@@ -1109,8 +1109,8 @@ private struct HangarLogRow: View {
 
     private var metadataText: String? {
         let parts = [
-            entry.targetPledgeID.map { "Target #\($0)" },
-            entry.sourcePledgeID.map { "Source #\($0)" },
+            entry.targetPledgeID.map { AppLocalizer.format("Target #%@", $0) },
+            entry.sourcePledgeID.map { AppLocalizer.format("Source #%@", $0) },
             destinationSummary
         ]
         .compactMap { $0 }

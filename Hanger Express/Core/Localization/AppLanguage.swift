@@ -34,7 +34,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var shortLabel: String {
         switch self {
         case .system:
-            return "Auto"
+            return AppLocalizer.string("Auto")
         case .english:
             return "EN"
         case .simplifiedChinese:

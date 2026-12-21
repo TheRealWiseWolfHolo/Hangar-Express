@@ -245,7 +245,7 @@ struct WBCCUDealsView: View {
                 completionButtonTitle: "Finished Shopping"
             )
         } catch {
-            checkoutErrorMessage = error.localizedDescription
+            checkoutErrorMessage = AppLocalizer.errorDescription(error)
         }
     }
 

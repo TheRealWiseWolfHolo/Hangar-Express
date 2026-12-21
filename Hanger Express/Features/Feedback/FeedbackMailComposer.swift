@@ -15,7 +15,7 @@ struct FeedbackMailComposer: UIViewControllerRepresentable {
         controller.setSubject(draft.emailSubject)
         controller.setMessageBody(draft.emailBody, isHTML: false)
         for attachment in draft.attachments {
-            controller.addAttachmentData(attachment.data, mimeType: attachment.mimeType, fileName: attachment.filename)
+            controller.addAttachmentData(attachment.data, mimeType: attachment.mimeType, fileName: attachment.displayFilename)
         }
         return controller
     }
@@ -49,12 +49,12 @@ struct FeedbackSharePayload: Identifiable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.complete])
         do {
-            let messageURL = directory.appendingPathComponent("feedback-message.txt")
-            let message = "To: \(draft.recipient)\nSubject: \(draft.emailSubject)\n\n\(draft.emailBody)"
+            let messageURL = directory.appendingPathComponent(AppLocalizer.string("Message draft") + ".txt")
+            let message = AppLocalizer.format("To: %@\nSubject: %@\n\n%@", draft.recipient, draft.emailSubject, draft.emailBody)
             try Data(message.utf8).write(to: messageURL, options: [.atomic, .completeFileProtection])
             var urls = [messageURL]
             for attachment in draft.attachments {
-                let url = directory.appendingPathComponent(attachment.filename)
+                let url = directory.appendingPathComponent(attachment.displayFilename)
                 try attachment.data.write(to: url, options: [.atomic, .completeFileProtection])
                 urls.append(url)
             }
@@ -89,7 +89,7 @@ struct FeedbackShareSheet: UIViewControllerRepresentable {
         init(draft: FeedbackEmailDraft) { self.draft = draft }
         func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { draft.emailBody }
         func activityViewController(_ controller: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
-            "To: \(draft.recipient)\n\n" + draft.emailBody
+            AppLocalizer.format("To: %@\n\n%@", draft.recipient, draft.emailBody)
         }
         func activityViewController(_ controller: UIActivityViewController, subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
             draft.emailSubject

@@ -47,39 +47,39 @@ nonisolated enum LimitedShipAccessError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .malformedCode:
-            return "That access code is not in the expected format."
+            return AppLocalizer.string("That access code is not in the expected format.")
         case .unsupportedVersion:
-            return "That access code was created for an unsupported code format."
+            return AppLocalizer.string("That access code was created for an unsupported code format.")
         case .wrongFeature:
-            return "That access code is not valid for Limited Ship Purchase."
+            return AppLocalizer.string("That access code is not valid for Limited Ship Purchase.")
         case .unknownKey:
-            return "That access code was signed by an unknown key."
+            return AppLocalizer.string("That access code was signed by an unknown key.")
         case .invalidSignature:
-            return "That access code signature is invalid."
+            return AppLocalizer.string("That access code signature is invalid.")
         case .incompatibleKey:
-            return "That access code was signed with the wrong access key."
+            return AppLocalizer.string("That access code was signed with the wrong access key.")
         case .missingCodeID:
-            return "That access code is missing its code ID."
+            return AppLocalizer.string("That access code is missing its code ID.")
         case .missingAssignedEmail:
-            return "That access code must be assigned to an RSI email."
+            return AppLocalizer.string("That access code must be assigned to an RSI email.")
         case .unexpectedAssignedEmail:
-            return "That access code was signed by the all-emails key and cannot be assigned to one email."
+            return AppLocalizer.string("That access code was signed by the all-emails key and cannot be assigned to one email.")
         case .missingDeviceID:
-            return "That access code must be assigned to this device ID."
+            return AppLocalizer.string("That access code must be assigned to this device ID.")
         case .deviceMismatch:
-            return "That access code is not assigned to this device ID."
+            return AppLocalizer.string("That access code is not assigned to this device ID.")
         case let .codeAlreadyRedeemed(redeemedAt):
-            return "That access code was already used on this device at \(AppLocalizer.displayDateTime(redeemedAt))."
+            return AppLocalizer.format("That access code was already used on this device at %@.", AppLocalizer.displayDateTime(redeemedAt))
         case .audienceMismatch:
-            return "That access code is not assigned to the current RSI email."
+            return AppLocalizer.string("That access code is not assigned to the current RSI email.")
         case let .timedCodeAlreadyUsed(expiresAt):
             if let expiresAt {
-                return "That 24-hour access code was already used on this device and expired at \(AppLocalizer.displayDateTime(expiresAt))."
+                return AppLocalizer.format("That 24-hour access code was already used on this device and expired at %@.", AppLocalizer.displayDateTime(expiresAt))
             }
 
-            return "That 24-hour access code was already used on this device."
+            return AppLocalizer.string("That 24-hour access code was already used on this device.")
         case .trustedTimeUnavailable:
-            return "Online time could not be verified. Connect to the internet and try again."
+            return AppLocalizer.string("Online time could not be verified. Connect to the internet and try again.")
         }
     }
 }

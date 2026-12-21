@@ -579,6 +579,8 @@ nonisolated enum AuthorizedDevicesVerification {
 }
 
 protocol HangarRepository: Sendable {
+    func recentEventRewards(for session: UserSession) async throws -> [HangarPackage]
+
     func fetchSnapshot(
         for session: UserSession,
         progress: @escaping RefreshProgressHandler
@@ -703,6 +705,8 @@ protocol HangarRepository: Sendable {
 }
 
 extension HangarRepository {
+    func recentEventRewards(for _: UserSession) async throws -> [HangarPackage] { [] }
+
     func fetchBuybackDetails(for _: UserSession, pledge _: BuybackPledge) async throws -> BuybackPledgeDetails {
         throw URLError(.resourceUnavailable)
     }

@@ -66,7 +66,7 @@ enum HangarAccountActionError: Error, LocalizedError, Sendable, Equatable {
                 "Hangar Express melted %lld of %lld item(s) before RSI stopped the reclaim sequence. Your hangar was refreshed so the remaining inventory stays accurate.\n\n%@",
                 completedCount,
                 requestedCount,
-                message
+                AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again.")
             )
         case let .invalidGiftQuantity(maximum):
             return AppLocalizer.format("Choose a gift quantity between 1 and %lld.", maximum)
@@ -84,7 +84,7 @@ enum HangarAccountActionError: Error, LocalizedError, Sendable, Equatable {
                 "Hangar Express gifted %lld of %lld item(s) before RSI stopped the gifting sequence. Your hangar was refreshed so the remaining inventory stays accurate.\n\n%@",
                 completedCount,
                 requestedCount,
-                message
+                AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again.")
             )
         case .notOwnedUpgradeItem:
             return AppLocalizer.string("This pledge is not an owned RSI upgrade item, so Hangar Express cannot apply it.")
@@ -93,14 +93,14 @@ enum HangarAccountActionError: Error, LocalizedError, Sendable, Equatable {
         case .invalidUpgradeTarget:
             return AppLocalizer.string("Choose a valid target pledge before Hangar Express can apply the upgrade.")
         case let .upgradeTargetLookupFailed(message):
-            return AppLocalizer.format("Hangar Express could not load the eligible upgrade targets yet.\n\n%@", message)
+            return AppLocalizer.format("Hangar Express could not load the eligible upgrade targets yet.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case let .upgradeTimedOut(timeoutSeconds):
             return AppLocalizer.format(
                 "RSI did not confirm the upgrade within %lld seconds. Refresh your hangar and hangar log to verify whether the upgrade was applied before trying again.",
                 timeoutSeconds
             )
         case let .upgradeRejected(message):
-            return AppLocalizer.format("RSI did not accept the upgrade request.\n\n%@", message)
+            return AppLocalizer.format("RSI did not accept the upgrade request.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case let .characterRepairReasonTooLong(maximum):
             return AppLocalizer.format("Keep the repair reason under %lld characters.", maximum)
         case let .characterRepairCooldownActive(remainingSeconds):
@@ -115,11 +115,11 @@ enum HangarAccountActionError: Error, LocalizedError, Sendable, Equatable {
                 timeoutSeconds
             )
         case let .characterRepairRejected(message):
-            return AppLocalizer.format("RSI did not accept the character repair request.\n\n%@", message)
+            return AppLocalizer.format("RSI did not accept the character repair request.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case .invalidBuybackItem:
             return AppLocalizer.string("Choose a valid buy-back pledge before Hangar Express can prepare checkout.")
         case let .buybackCheckoutRejected(message):
-            return AppLocalizer.format("RSI did not add the selected buy-back pledge to the cart.\n\n%@", message)
+            return AppLocalizer.format("RSI did not add the selected buy-back pledge to the cart.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case .invalidWBCCUCart:
             return AppLocalizer.string("Add at least one valid Warbond upgrade to the cart before checking out.")
         case let .wbccuCheckoutTimedOut(timeoutSeconds):
@@ -128,7 +128,7 @@ enum HangarAccountActionError: Error, LocalizedError, Sendable, Equatable {
                 timeoutSeconds
             )
         case let .wbccuCheckoutRejected(message):
-            return AppLocalizer.format("RSI did not prepare all selected Warbond upgrades for checkout. The RSI cart may contain upgrades added before the error.\n\n%@", message)
+            return AppLocalizer.format("RSI did not prepare all selected Warbond upgrades for checkout. The RSI cart may contain upgrades added before the error.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case .invalidLimitedShip:
             return AppLocalizer.string("Choose a valid limited ship before Hangar Express can add it to the cart.")
         case let .limitedShipCartInsertionTimedOut(timeoutSeconds):
@@ -137,13 +137,13 @@ enum HangarAccountActionError: Error, LocalizedError, Sendable, Equatable {
                 timeoutSeconds
             )
         case let .limitedShipCartInsertionRejected(message):
-            return AppLocalizer.format("RSI did not add the selected limited ship to the cart.\n\n%@", message)
+            return AppLocalizer.format("RSI did not add the selected limited ship to the cart.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case .authorizedDevicesVerificationRequired:
             return AppLocalizer.string("Verify your identity with the six-digit code from RSI before loading logged-in devices.")
         case let .authorizedDevicesUnavailable(message):
-            return AppLocalizer.format("Hangar Express could not load authorized RSI devices.\n\n%@", message)
+            return AppLocalizer.format("Hangar Express could not load authorized RSI devices.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         case let .authorizedDeviceRemovalRejected(message):
-            return AppLocalizer.format("Hangar Express could not remove the authorized RSI device.\n\n%@", message)
+            return AppLocalizer.format("Hangar Express could not remove the authorized RSI device.\n\n%@", AppLocalizer.userFacingMessage(message, fallback: "RSI could not complete the request. Review your account before trying again."))
         }
     }
 }

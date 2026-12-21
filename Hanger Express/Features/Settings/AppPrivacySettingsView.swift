@@ -132,7 +132,7 @@ struct AppPrivacySettingsView: View {
             } catch {
                 guard attemptID == id else { return }
                 if case SensitiveActionAuthorizationError.cancelled = error { }
-                else { errorMessage = error.localizedDescription }
+                else { errorMessage = AppLocalizer.errorDescription(error) }
             }
             finish(id)
         }

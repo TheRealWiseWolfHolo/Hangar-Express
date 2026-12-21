@@ -24,6 +24,186 @@ final class PerformanceUITests: XCTestCase {
     }
 
     @MainActor
+    func testFleetSortSurvivesRelaunch() {
+        let app = application()
+        defer { app.terminate() }
+        app.launchEnvironment["HANGAR_FLEET_SORT_RELAUNCH"] = "0"
+        for expected in ["Manufacturer", "MSRP", "Function"] {
+            app.launch()
+            assertOfflineFixture(app)
+            let sort = app.buttons["Sort"].firstMatch
+            XCTAssertTrue(sort.waitForExistence(timeout: 10))
+            sort.tap()
+            let current = app.buttons[expected].firstMatch
+            XCTAssertTrue(current.waitForExistence(timeout: 5))
+            XCTAssertTrue(current.isSelected, "Expected Fleet to sort by \(expected)")
+            if expected == "Function" { break }
+            // The native popup reports an invalid activation point on iOS 26.5.
+            let next = app.buttons[expected == "Manufacturer" ? "MSRP" : "Function"].firstMatch
+            let frame = next.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            XCTAssertTrue(current.waitForNonExistence(timeout: 5))
+            app.terminate()
+            app.launchEnvironment["HANGAR_FLEET_SORT_RELAUNCH"] = "1"
+        }
+    }
+
+    @MainActor
+    func testOfflineEventRewards() {
+        let app = application()
+        app.launchEnvironment["HANGAR_UI_CHINESE"] = "1"
+        app.launchEnvironment["HANGAR_REWARDS_FIXTURE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["账户"].firstMatch.tap()
+        let tool = app.buttons["活动奖励"].firstMatch
+        for _ in 0..<8 {
+            if tool.exists && tool.isHittable { break }
+            app.swipeUp()
+        }
+        tool.tap()
+        let accept = app.buttons["继续"].firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: 8))
+        XCTAssertFalse(accept.isEnabled)
+        captureReview(app, "Rewards disclaimer")
+        app.buttons["rewards.accept"].firstMatch.tap()
+        XCTAssertTrue(accept.isEnabled)
+        accept.tap()
+        app.descendants(matching: .any)["rewards.luminalia"].firstMatch.tap()
+        let all = app.buttons["一键领取（5）"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["皮可光灯节立体贺卡"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["光灯节礼盒"].exists)
+        captureReview(app, "Available rewards")
+        all.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "5, 6, 7, 8, 9")).firstMatch.waitForExistence(timeout: 5))
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(all.exists)
+        let single = app.buttons["rewards.claim.5"].firstMatch
+        if !single.isHittable { app.swipeUp() }
+        single.tap()
+        app.alerts.buttons["领取 1 份礼物"].tap()
+        let remaining = app.buttons["一键领取（4）"].firstMatch
+        XCTAssertTrue(app.staticTexts["光灯节礼盒"].waitForExistence(timeout: 8))
+        let details = app.buttons["rewards.details.5"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        if !details.isHittable { app.swipeUp() }
+        details.tap()
+        let detail = app.navigationBars["第 5 天"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["光灯节礼盒"].exists)
+        captureReview(app, "Newly claimed gift details")
+        detail.buttons.firstMatch.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        if !remaining.exists || !remaining.isHittable { app.swipeDown() }
+        XCTAssertTrue(remaining.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["本次已领取 1 / 1 份所选礼物。"].exists)
+        XCTAssertFalse(app.buttons["领完这份后停止"].exists)
+        XCTAssertTrue(app.staticTexts["已领取 5 / 13 份礼物"].exists)
+        captureReview(app, "Individual reward updates remaining count")
+        remaining.tap()
+        app.alerts.buttons["领取 4 份礼物"].tap()
+        XCTAssertTrue(app.staticTexts["本次已领取 4 / 4 份所选礼物。"].waitForExistence(timeout: 30))
+        captureReview(app, "Completed rewards")
+    }
+
+    @MainActor
+    func testChineseSettingsLocalization() {
+        let app = application()
+        app.launchEnvironment["HANGAR_UI_CHINESE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        func reveal(_ element: XCUIElement) {
+            for _ in 0..<12 {
+                if element.exists && element.isHittable { return }
+                app.swipeUp()
+            }
+        }
+        app.buttons["账户"].firstMatch.tap()
+        app.buttons["打开设置"].firstMatch.tap()
+        let interval = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "库存自动刷新间隔")).firstMatch
+        reveal(interval)
+        XCTAssertTrue(interval.exists)
+        interval.tap()
+        XCTAssertTrue(app.buttons["每次打开应用"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["1 天"].exists)
+        XCTAssertTrue(app.buttons["7 天"].exists)
+        XCTAssertTrue(app.buttons["从不"].firstMatch.exists)
+        captureReview(app, "Chinese Settings refresh choices")
+    }
+
+    @MainActor
+    func testChineseFeedbackLocalization() {
+        let app = application()
+        app.launchEnvironment["HANGAR_UI_CHINESE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        func reveal(_ element: XCUIElement) {
+            for _ in 0..<12 {
+                if element.exists && element.isHittable { return }
+                app.swipeUp()
+            }
+        }
+        app.buttons["账户"].firstMatch.tap()
+        app.buttons["打开设置"].firstMatch.tap()
+        let feedback = app.buttons["反馈"].firstMatch
+        reveal(feedback); feedback.tap()
+        let message = app.textViews["feedback.message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        message.tap(); message.typeText("Fixture feedback")
+        let hide = app.buttons["收起键盘"].firstMatch
+        if hide.exists { hide.tap() }
+        let details = app.buttons["feedback.includeDetails"].firstMatch
+        reveal(details); details.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "设备：")).firstMatch.exists)
+        let preview = app.buttons["feedback.previewEmail"].firstMatch
+        reveal(preview); preview.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "本次反馈包含：")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "诊断日志：不附上")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Included with this feedback:")).firstMatch.exists)
+        captureReview(app, "Chinese Feedback message and device details")
+    }
+
+    @MainActor
+    func testChineseHangarBulkActionLocalization() {
+        let app = application()
+        app.launchEnvironment["HANGAR_UI_CHINESE"] = "1"
+        app.launch(); defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["选择"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["未选择认购"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["清除"].exists)
+        let pledge = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "未选择", "Benchmark Ship 01")).firstMatch
+        for _ in 0..<6 {
+            if pledge.exists && pledge.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(pledge.exists)
+        pledge.tap()
+        for _ in 0..<6 {
+            if app.buttons["赠送"].firstMatch.isHittable { break }
+            app.swipeDown()
+        }
+        app.buttons["赠送"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["确认赠送"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["收件人"].firstMatch.exists)
+        XCTAssertTrue(app.textFields["收件人邮箱"].exists)
+        XCTAssertTrue(app.buttons["粘贴收件人邮箱"].exists)
+        XCTAssertFalse(app.buttons["Paste"].exists)
+        captureReview(app, "Chinese bulk gift confirmation")
+        app.buttons["取消"].firstMatch.tap()
+        app.buttons["回收"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["确认回收"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["可赠送认购警告"].firstMatch.exists)
+        XCTAssertTrue(app.switches["我已知晓正在回收仍可赠送的认购"].exists)
+        XCTAssertFalse(app.staticTexts["Giftable Pledge Warning"].exists)
+        captureReview(app, "Chinese bulk melt warnings")
+        // Leave before authentication or submission; these checks only open native sheets.
+    }
+
+    @MainActor
     func testProcessLaunch() {
         let app = application()
         let options = XCTMeasureOptions()

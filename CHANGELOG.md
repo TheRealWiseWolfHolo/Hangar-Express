@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.1.3 — In development
+
+### English
+
+- Go to Account → Tools → Event Rewards to claim Luminalia 2956 gifts. Pick a day or use Claim All to collect every available gift.
+- Review the browser automation risks on first use. Confirm your RSI account and selected days before each claim.
+- See each claimed gift’s picture and name, open its details right away, and return to the same spot in the calendar.
+- After you claim one or more gifts, your Hangar refreshes once when you close Event Rewards.
+- Sort your Fleet by manufacturer, MSRP, or function. The app remembers your choice between launches.
+- Added missing Simplified Chinese translations for Hangar actions, the Hangar Log, ship details, checkout, settings, feedback, permissions, and sign-in errors.
+
+### 简体中文
+
+- 前往“账户”→“工具”→“活动奖励”，按天领取 2956 光灯节礼物，或点击“一键领取”收下所有可领取的礼物。
+- 首次使用时，请阅读并确认浏览器自动化风险提示。每次领取前，请核对 RSI 账户和领取日期。
+- 已领取的礼物会显示图片和名称，领取后即可查看详情。返回时，日历会保留原来的浏览位置。
+- 成功领取礼物后，机库会在你关闭“活动奖励”时统一刷新一次。
+- 舰队可按制造商、MSRP 或职能排序。重新打开应用后，仍会沿用上次的选择。
+- 补齐了机库操作、机库日志、舰船详情、结账、设置、反馈、权限提示和登录错误信息的简体中文翻译。
+
 ## v1.1.2 — In development
 
 ### English

@@ -552,7 +552,7 @@ private struct BuybackDetailView: View {
         } catch {
             guard !Task.isCancelled, accountID == appModel.session?.id,
                   generation == appModel.accountContextGeneration else { return }
-            buybackError = BuybackCheckoutError(message: error.localizedDescription)
+            buybackError = BuybackCheckoutError(message: AppLocalizer.errorDescription(error))
         }
     }
 

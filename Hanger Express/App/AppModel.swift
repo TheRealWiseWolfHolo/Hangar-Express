@@ -30,17 +30,17 @@ enum SyncPreferences {
         var title: String {
             switch self {
             case .everyLaunch:
-                return "Every Time I Open the App"
+                return AppLocalizer.string("Every Time I Open the App")
             case .oneDay:
-                return "1 Day"
+                return AppLocalizer.string("1 Day")
             case .threeDays:
-                return "3 Days"
+                return AppLocalizer.string("3 Days")
             case .sevenDays:
-                return "7 Days"
+                return AppLocalizer.string("7 Days")
             case .thirtyDays:
-                return "30 Days"
+                return AppLocalizer.string("30 Days")
             case .never:
-                return "Never"
+                return AppLocalizer.string("Never")
             }
         }
 
@@ -793,6 +793,7 @@ final class AppModel {
     let privacySettings: AppPrivacySettings
 
     private let accountOperations: AccountOperationCoordinator
+    private var pendingRewardRefresh: (accountID: UUID, generation: UInt64)?
     private var accountTransitionInProgress = false
     private var refreshOperationID: UUID?
     private var postRefreshImageTask: Task<Void, Never>?
@@ -852,6 +853,14 @@ final class AppModel {
     private static let itemTranslationPreloadMaximumLogEntries = 80
     private static let itemTranslationPendingPreloadLanguageDefaultsKey = "hangar.itemTranslation.pendingPreloadLanguage"
     private static let versionUpdateNoteKeysByShortVersion: [String: [String]] = [
+        "1.1.3": [
+            "Go to Account → Tools → Event Rewards to claim Luminalia 2956 gifts. Pick a day or use Claim All to collect every available gift.",
+            "Review the browser automation risks on first use. Confirm your RSI account and selected days before each claim.",
+            "See each claimed gift’s picture and name, open its details right away, and return to the same spot in the calendar.",
+            "After you claim one or more gifts, your Hangar refreshes once when you close Event Rewards.",
+            "Sort your Fleet by manufacturer, MSRP, or function. The app remembers your choice between launches.",
+            "Added missing Simplified Chinese translations for Hangar actions, the Hangar Log, ship details, checkout, settings, feedback, permissions, and sign-in errors."
+        ],
         "1.1.2": [
             "Protect your account with stronger sign-in, checkout, and saved-data security. App previews hide your account details.",
             "Turn on App Lock in Settings to unlock with Face ID, Touch ID, or your device passcode.",
@@ -1294,7 +1303,7 @@ final class AppModel {
         guard await changeStoredSessions(resetContent: wasActiveSession, operation: { try await self.sessionStore.deleteSession(id: id) }) else { return }
         if let removedSession {
             do { try await snapshotPersistence.delete(for: removedSession) }
-            catch { snapshotStorageErrorMessage = error.localizedDescription }
+            catch { snapshotStorageErrorMessage = AppLocalizer.errorDescription(error) }
         }
         if wasActiveSession {
             reauthenticationPrompt = nil
@@ -1514,7 +1523,7 @@ final class AppModel {
             let message = AppLocalizer.format(
                 "Unable to refresh %@. %@",
                 resolvedScope.errorSubject,
-                error.localizedDescription
+                AppLocalizer.errorDescription(error)
             )
             let partialHangarLogSnapshot = resolvedScope == .hangarLog
                 ? partialHangarLogRefreshSnapshot(fallbackSnapshot: existingSnapshot)
@@ -1613,7 +1622,7 @@ final class AppModel {
             do { _ = try await receipt.value() }
             catch {
                 if self.currentAccountOperationIsValid(owner) {
-                    self.snapshotStorageErrorMessage = error.localizedDescription
+                    self.snapshotStorageErrorMessage = AppLocalizer.errorDescription(error)
                 }
             }
         }
@@ -1626,14 +1635,14 @@ final class AppModel {
         let receipt = snapshotPersistence.submit(snapshot, for: session)
         do { return try await receipt.value() == .persisted }
         catch {
-            if currentAccountOperationIsValid { snapshotStorageErrorMessage = error.localizedDescription }
+            if currentAccountOperationIsValid { snapshotStorageErrorMessage = AppLocalizer.errorDescription(error) }
             return false
         }
     }
 
     private func clearSnapshotStorage() async {
         do { try await snapshotPersistence.clear() }
-        catch { snapshotStorageErrorMessage = error.localizedDescription }
+        catch { snapshotStorageErrorMessage = AppLocalizer.errorDescription(error) }
     }
 
     private func resetItemTranslationPreloadLogs() {
@@ -2272,7 +2281,7 @@ final class AppModel {
         switch result {
         case .success:
             if snapshotStorageErrorMessage == priorMessage { snapshotStorageErrorMessage = nil }
-        case .failure(let error): snapshotStorageErrorMessage = error.localizedDescription
+        case .failure(let error): snapshotStorageErrorMessage = AppLocalizer.errorDescription(error)
         }
     }
 
@@ -2770,7 +2779,7 @@ final class AppModel {
         } catch let error as HangarAccountActionError {
             throw error
         } catch {
-            throw HangarAccountActionError.upgradeTargetLookupFailed(message: error.localizedDescription)
+            throw HangarAccountActionError.upgradeTargetLookupFailed(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -2951,7 +2960,7 @@ final class AppModel {
                 )
             }
 
-            throw HangarAccountActionError.characterRepairRejected(message: error.localizedDescription)
+            throw HangarAccountActionError.characterRepairRejected(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3024,7 +3033,7 @@ final class AppModel {
         } catch let error as HangarAccountActionError {
             throw error
         } catch {
-            throw HangarAccountActionError.buybackCheckoutRejected(message: error.localizedDescription)
+            throw HangarAccountActionError.buybackCheckoutRejected(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3065,7 +3074,7 @@ final class AppModel {
         } catch let error as HangarAccountActionError {
             throw error
         } catch {
-            throw HangarAccountActionError.wbccuCheckoutRejected(message: error.localizedDescription)
+            throw HangarAccountActionError.wbccuCheckoutRejected(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3115,7 +3124,7 @@ final class AppModel {
         } catch let error as HangarAccountActionError {
             throw error
         } catch {
-            throw HangarAccountActionError.limitedShipCartInsertionRejected(message: error.localizedDescription)
+            throw HangarAccountActionError.limitedShipCartInsertionRejected(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3156,7 +3165,7 @@ final class AppModel {
                 )
             }
 
-            throw HangarAccountActionError.authorizedDevicesUnavailable(message: error.localizedDescription)
+            throw HangarAccountActionError.authorizedDevicesUnavailable(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3223,7 +3232,7 @@ final class AppModel {
                 )
             }
 
-            throw HangarAccountActionError.authorizedDevicesUnavailable(message: error.localizedDescription)
+            throw HangarAccountActionError.authorizedDevicesUnavailable(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3263,7 +3272,7 @@ final class AppModel {
                 )
             }
 
-            throw HangarAccountActionError.authorizedDevicesUnavailable(message: error.localizedDescription)
+            throw HangarAccountActionError.authorizedDevicesUnavailable(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3314,7 +3323,7 @@ final class AppModel {
                 )
             }
 
-            throw HangarAccountActionError.authorizedDeviceRemovalRejected(message: error.localizedDescription)
+            throw HangarAccountActionError.authorizedDeviceRemovalRejected(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3383,7 +3392,7 @@ final class AppModel {
                 )
             }
 
-            throw HangarAccountActionError.authorizedDeviceRemovalRejected(message: error.localizedDescription)
+            throw HangarAccountActionError.authorizedDeviceRemovalRejected(message: AppLocalizer.errorDescription(error))
         }
     }
 
@@ -3647,7 +3656,7 @@ final class AppModel {
         do { cachedSnapshot = try await snapshotPersistence.load(for: session) }
         catch {
             if generation == accountOperations.generation, self.session?.id == session.id {
-                snapshotStorageErrorMessage = error.localizedDescription
+                snapshotStorageErrorMessage = AppLocalizer.errorDescription(error)
             }
             return false
         }
@@ -3935,7 +3944,7 @@ final class AppModel {
 
             loadState = .loaded(existingSnapshot)
             presentRefreshError(
-                AppLocalizer.format("Unable to refresh the hangar log. %@", error.localizedDescription),
+                AppLocalizer.format("Unable to refresh the hangar log. %@", AppLocalizer.errorDescription(error)),
                 scope: .hangarLog,
                 error: error
             )
@@ -4132,7 +4141,7 @@ final class AppModel {
 
     private func presentSessionStorageError(_ error: Error) {
         guard currentAccountOperationIsValid else { return }
-        sessionStorageErrorMessage = error.localizedDescription
+        sessionStorageErrorMessage = AppLocalizer.errorDescription(error)
         var detail: String?
         if case let SessionStoreError.security(operation, status) = error {
             detail = "operation=\(operation.rawValue), status=\(status)"
@@ -4895,6 +4904,7 @@ extension AppModel {
     }
 
     private func invalidateAccountWork() {
+        pendingRewardRefresh = nil
         accountOperations.invalidate()
         refreshOperationID = nil
         cancelSilentHangarActionReconciliation()
@@ -4921,4 +4931,62 @@ extension AppModel {
         return true
     }
 
+}
+
+extension AppModel {
+    func acceptedEventRewardsNotice(for session: UserSession) -> Bool {
+        userDefaults.bool(forKey: EventRewardsNotice.key(for: session.accountKey))
+    }
+
+    func acceptEventRewardsNotice(for session: UserSession) {
+        guard self.session?.id == session.id else { return }
+        userDefaults.set(true, forKey: EventRewardsNotice.key(for: session.accountKey))
+    }
+
+    // Consume once on sheet dismissal, including stopped or partially successful batches.
+    func refreshAfterEventRewardsDismissal() async {
+        guard let pending = pendingRewardRefresh else { return }
+        pendingRewardRefresh = nil
+        guard pending.accountID == session?.id, pending.generation == accountContextGeneration,
+              snapshot != nil else { return }
+        await refresh(scope: .hangar)
+    }
+
+    func recentEventRewards(for account: UserSession) async throws -> [HangarPackage] {
+        guard let session, session.id == account.id, session.accountKey == account.accountKey,
+              !session.isReadOnly, session.authMode != .developerPreview,
+              acceptedEventRewardsNotice(for: session) else { throw AccountOperationError.obsolete }
+        return try await withOwnedAccountOperation(mutation: false) {
+            let packages = try await self.hangarRepository.recentEventRewards(for: session)
+            try self.requireCurrentAccountOperation()
+            return packages
+        }
+    }
+
+    func claimEventRewards(
+        days: [Int], calendar: LuminaliaCalendar, account: UserSession, generation: UInt64,
+        canContinue: @escaping @MainActor () -> Bool,
+        update: @escaping @MainActor (RewardProgress) -> Void
+    ) async throws {
+        guard session?.id == account.id, session?.accountKey == account.accountKey,
+              generation == accountContextGeneration, snapshot != nil else { throw AccountOperationError.obsolete }
+        guard !account.isReadOnly, account.authMode != .developerPreview else { throw RewardError.session }
+        guard acceptedEventRewardsNotice(for: account) else { throw RewardError.consent }
+        try await withOwnedAccountOperation(mutation: true) {
+            guard let owner = AccountOperationContext.owner else { throw AccountOperationError.obsolete }
+            try await RewardBatch.run(days: days, canContinue: {
+                canContinue() && self.accountContextGeneration == generation &&
+                self.session?.id == account.id && self.session?.isReadOnly == false &&
+                self.currentAccountOperationIsValid
+            }, read: { try await calendar.read() }, submit: { day in
+                self.accountOperations.willSubmit(owner, session: account)
+                defer { self.accountOperations.finishedSubmission(owner, session: account) }
+                let confirmed = try await calendar.redeem(day)
+                try self.requireCurrentAccountOperation()
+                self.accountOperations.receivedResponse(owner, session: account)
+                self.pendingRewardRefresh = (account.id, generation)
+                return confirmed
+            }, update: update)
+        }
+    }
 }

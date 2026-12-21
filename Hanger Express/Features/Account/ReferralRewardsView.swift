@@ -5,6 +5,9 @@ struct ReferralRewardsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.system.rawValue
+    @State private var translations = HangarItemTranslationViewState()
+    private var itemLanguage: String { HangarItemLanguage.resolved(forAppLanguageRawValue: language).rawValue }
+    private var translator: HangarItemTranslator { translations.translator(for: itemLanguage) }
     @State private var ladder = ReferralLadder.current
     @State private var catalog: ReferralRewardsCatalog?
     @State private var isLoading = true
@@ -78,6 +81,10 @@ struct ReferralRewardsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(AppLocalizer.string("Done")) { dismiss() } } }
             .task { await load() }
+            .task(id: "\(itemLanguage)-\(appModel.itemTranslationDictionaryRefreshGeneration)") {
+                await translations.loadDictionary(for: itemLanguage,
+                    refreshGeneration: appModel.itemTranslationDictionaryRefreshGeneration)
+            }
             .navigationDestination(item: $selectedReward) { selection in
                 ReferralRewardDestinationView(selection: selection, appModel: appModel)
             }
@@ -133,7 +140,7 @@ struct ReferralRewardsView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
-                    Text(reward.title)
+                    HangarTranslatedText(source: reward.title, itemTranslator: translator, allowsOnDemandTranslation: true)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
