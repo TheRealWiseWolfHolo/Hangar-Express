@@ -328,11 +328,7 @@ struct SettingsView: View {
                     if !notes.isEmpty {
                         NavigationLink {
                             List(notes, id: \.self) { note in
-                                Label {
-                                    Text(verbatim: note)
-                                } icon: {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
-                                }
+                                Text(verbatim: note)
                             }
                             .navigationTitle("What's New")
                         } label: {

@@ -819,20 +819,13 @@ final class AppModel {
     private static let itemTranslationPendingPreloadLanguageDefaultsKey = "hangar.itemTranslation.pendingPreloadLanguage"
     private static let versionUpdateNoteKeysByShortVersion: [String: [String]] = [
         "1.1.4": [
-            "Pull down a little in Hangar, Fleet, Buy Back, or Account to see the exact time of the last refresh and how long ago it was.",
-            "Pull farther and release to refresh. Hangar and Fleet update together. Buy Back refreshes on its own. On Account, the same gesture runs Full Refresh.",
-            "Sort Hangar items by date or price in either direction. Newest First is the default, and the app remembers your choice.",
-            "The CCU calculator remembers your last five ships per account. Eligible ships appear first in both pickers. Tap Clear to erase the history.",
-            "Searching for 600i now shows Touring and Explorer once each. Older CCUs still match the correct variant.",
-            "Dragonfly Star Kitten Edition and Dragonfly Black now show separate details, prices, and store availability.",
-            "Fleet now credits the RSI Ship Matrix for loadout data. We removed SPViewer from ship details and Special Thanks.",
-            "Pull down in Event Rewards to check for new daily gift calendars. New calendars can now appear without an app update.",
-            "Fixed an issue that could leave the Luminalia calendar stuck on the loading screen. Active events open faster and show saved claims while they load.",
-            "Active events appear first. Open a past event to review matching Hangar gifts and claims RSI confirmed on this device. Past events are read-only.",
-            "A single loading banner appears when you open or return to the app. “Ready” stays for one second. If loading fails, the message tells you whether it happened on startup or resume.",
-            "After an update, inventory refreshes once even if automatic refresh is set to Never. You can keep browsing until the warning clears automatically.",
-            "Pledge summaries now display special characters correctly. Cloud translation skips incomplete names, placeholders, and item counts.",
-            "Read these notes again in Settings → Help & Feedback → What’s New."
+            "Sort your Hangar by date or price.",
+            "Pull down to see the last refresh time. Pull farther and release to refresh.",
+            "Pull down on Account for a full refresh.",
+            "The CCU calculator remembers your last five ship selections.",
+            "Searching for 600i now shows each variant once.",
+            "Event calendars load faster. Open past events to see the gifts you claimed.",
+            "Keep browsing while your inventory refreshes after an app update."
         ],
         "1.1.3": [
             "Go to Account → Tools → Event Rewards to claim Luminalia 2956 gifts. Pick a day or use Claim All to collect every available gift.",
