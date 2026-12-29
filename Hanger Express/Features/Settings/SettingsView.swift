@@ -72,7 +72,6 @@ struct SettingsView: View {
     let snapshot: HangarSnapshot
 
     private let repositoryURL = URL(string: "https://github.com/TheRealWiseWolfHolo/Hangar-Express")!
-    private let spviewerURL = URL(string: "https://www.spviewer.eu/")!
     private let starCitizenWikiURL = URL(string: "https://starcitizen.tools/")!
     private let anywhereExpURL = URL(string: "https://robertsspaceindustries.com/en/orgs/ANYWHEREXP")!
 
@@ -325,6 +324,21 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    let notes = appModel.currentVersionUpdateNotes
+                    if !notes.isEmpty {
+                        NavigationLink {
+                            List(notes, id: \.self) { note in
+                                Label {
+                                    Text(verbatim: note)
+                                } icon: {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                                }
+                            }
+                            .navigationTitle("What's New")
+                        } label: {
+                            Label("What's New", systemImage: "sparkles")
+                        }
+                    }
                     Button { isShowingFeedback = true } label: {
                         Label("Feedback", systemImage: "envelope")
                     }
@@ -346,10 +360,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Link(destination: spviewerURL) {
-                        Label("SPViewer", systemImage: "link")
-                    }
-
                     Link(destination: starCitizenWikiURL) {
                         Label("Starcitizen Wiki", systemImage: "link")
                     }

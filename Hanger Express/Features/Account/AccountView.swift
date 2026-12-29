@@ -189,6 +189,7 @@ struct AccountView: View {
                     Text("Sync")
                 }
             }
+            .inventoryPullToRefresh(snapshot.sections.account.refreshedAt, appModel: appModel, scope: .full)
             .scrollDisabled(isToolReordering)
             .id(appLanguageRawValue)
             .navigationTitle("Account")
@@ -246,11 +247,15 @@ struct AccountView: View {
                         reloadToken: appModel.hangarFleetImageReloadToken
                     )
                 case .ccuChainCalculator:
-                    CCUUpgradeCalculatorView(
-                        snapshot: snapshot,
-                        reloadToken: appModel.hangarFleetImageReloadToken,
-                        itemTranslationDictionaryRefreshGeneration: appModel.itemTranslationDictionaryRefreshGeneration
-                    )
+                    if let session = appModel.session {
+                        CCUUpgradeCalculatorView(
+                            snapshot: snapshot,
+                            history: appModel.ccuShipHistory(for: session),
+                            reloadToken: appModel.hangarFleetImageReloadToken,
+                            itemTranslationDictionaryRefreshGeneration: appModel.itemTranslationDictionaryRefreshGeneration
+                        )
+                        .id(session.id)
+                    }
                 case .authorizedDevices:
                     AuthorizedDevicesView(appModel: appModel)
                 case .resetCharacter:

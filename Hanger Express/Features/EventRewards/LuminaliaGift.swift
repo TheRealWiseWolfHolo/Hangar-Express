@@ -26,7 +26,7 @@ struct LuminaliaGift {
     if (!valid() || binding.readingDetails) return null;
     const covers = binding.root.querySelectorAll('main.reward-card--cover');
     const cover = covers[day-1];
-    if (covers.length !== 13 || !cover?.classList.contains('reward-card--redeemed')) return null;
+    if (covers.length !== count || !cover?.classList.contains('reward-card--redeemed')) return null;
     const group = cover.closest('.flippable-zoom');
     if (!group || group.querySelectorAll('main.reward-card--cover').length !== 1) return null;
     const face = group.querySelector('main.reward-card--secret.reward-card--redeemed');
@@ -44,8 +44,9 @@ struct LuminaliaGift {
             for (let n=0; n<10 && valid() && !popup(); n++) await pause();
             const tip = popup();
             const heading = tip?.querySelector('.FloatingTooltip__title')?.textContent.trim();
-            const match = heading?.match(/^Luminalia\s+2956\s+Day\s+(\d+)$/i);
-            if (valid() && match && Number(match[1]) === day) {
+            const match = heading?.match(/^(.+?)\s+Day\s+(\d+)$/i);
+            if (valid() && match && match[1].replace(/\s+/g, ' ').toLowerCase() === eventTitle.toLowerCase() &&
+                Number(match[2]) === day) {
                 result.name = tip.querySelector('.FloatingTooltip__description')?.innerText.trim().slice(0,301) || '';
                 const close = tip.querySelector('button.FloatingTooltip__closeCta');
                 if (close && !close.form && /^got it$/i.test(close.textContent.trim())) close.click();

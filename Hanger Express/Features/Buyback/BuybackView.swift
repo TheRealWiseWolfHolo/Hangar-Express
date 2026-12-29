@@ -128,6 +128,7 @@ struct BuybackView: View {
                     }
                 }
             }
+            .inventoryPullToRefresh(snapshot.sections.buyback.refreshedAt, appModel: appModel, scope: .buyback)
             .id(appLanguageRawValue)
             .task(
                 id: "\(hangarItemLanguageRawValue)-\(appModel.itemTranslationDictionaryRefreshGeneration)"

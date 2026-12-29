@@ -14,12 +14,13 @@ struct BenchmarkDashboardView: View {
     // Reset the isolated suite once per launch, never during a consent flow.
     private static let launchDefaults: UserDefaults = {
         let defaults = UserDefaults(suiteName: "HangarExpress.OfflineBenchmark")!
-        let fleetRelaunch = ProcessInfo.processInfo.environment["HANGAR_FLEET_SORT_RELAUNCH"]
-        if fleetRelaunch != nil {
+        let sortRelaunch = ProcessInfo.processInfo.environment["HANGAR_FLEET_SORT_RELAUNCH"]
+            ?? ProcessInfo.processInfo.environment["HANGAR_PLEDGE_SORT_RELAUNCH"]
+        if sortRelaunch != nil {
             // The simulator can keep the menu presentation animation active during XCTest taps.
             UIView.setAnimationsEnabled(false)
         }
-        if fleetRelaunch != "1" {
+        if sortRelaunch != "1" {
             defaults.removePersistentDomain(forName: "HangarExpress.OfflineBenchmark")
         }
         return defaults
@@ -34,7 +35,15 @@ struct BenchmarkDashboardView: View {
     init(count: Int) {
         let workload = BenchmarkInventory.make(pledgeCount: count)
         let profileFixture = ProcessInfo.processInfo.environment["HANGAR_PROFILE_HANDLE_UI_FIXTURE"] == "1"
-        let base = workload.snapshot
+        var base = workload.snapshot
+        #if HANGAR_BENCHMARKS
+        if ProcessInfo.processInfo.environment["HANGAR_REWARDS_FIXTURE"] == "1", let first = base.packages.first {
+            let gift = HangarPackage(id: first.id, title: "Winter 2955 Day 02 - Snow Globe", status: "Attributed",
+                                     insurance: "", acquiredAt: .now, originalValueUSD: 0, currentValueUSD: 0,
+                                     canGift: false, canReclaim: false, canUpgrade: false, contents: [])
+            base = base.updatingHangar(packages: [gift] + base.packages.dropFirst(), fleet: base.fleet)
+        }
+        #endif
         snapshot = profileFixture ? base.updatingAccount(accountHandle: "PublicPilot", accountDisplayName: "Sample Pilot",
             avatarURL: base.avatarURL, primaryOrganization: AccountOrganization(name: "Explorer's Club", rank: nil),
             didRefreshPrimaryOrganization: true, storeCreditUSD: base.storeCreditUSD,
@@ -136,7 +145,7 @@ struct BenchmarkDashboardView: View {
             ItemTranslationMethodChooserView(prompt: .init(language: .simplifiedChinese,
                 currentMode: .onDevice, reason: .appUpdate), onSelect: { _ in })
         } else {
-            DashboardTabView(appModel: appModel, snapshot: snapshot)
+            DashboardTabView(appModel: appModel, snapshot: appModel.snapshot ?? snapshot)
         }
     }
 

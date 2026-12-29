@@ -17,6 +17,7 @@ nonisolated struct CCUUpgradeCatalogShip: Identifiable, Hashable, Sendable {
     let storeAvailable: Bool?
     let imageURL: URL?
     let aliases: [String]
+    let duplicateIDs: [Int]
 
     var id: String {
         key
@@ -86,9 +87,18 @@ nonisolated struct CCUUpgradeCatalogShip: Identifiable, Hashable, Sendable {
 
     static func makeShips(from catalog: RSIShipCatalog) -> [CCUUpgradeCatalogShip] {
         var shipsByKey: [String: CCUUpgradeCatalogShip] = [:]
+        var duplicatesByKey: [String: [RSIShipCatalog.Ship]] = [:]
+
+        // Older upgrades can reference a duplicate's name or ID even though it has no picker row.
+        for ship in catalog.ships {
+            if let target = ship.displayDuplicateOf?.nilIfBlankForCCU {
+                duplicatesByKey[UpgradeTitleParser.normalizedShipKey(target), default: []].append(ship)
+            }
+        }
 
         for ship in catalog.ships {
-            guard let msrpUSD = ship.msrpUSD,
+            guard !ship.hiddenInCatalog, ship.displayDuplicateOf?.nilIfBlankForCCU == nil,
+                  let msrpUSD = ship.msrpUSD,
                   msrpUSD.isGreaterThan(.zero) else {
                 continue
             }
@@ -103,6 +113,14 @@ nonisolated struct CCUUpgradeCatalogShip: Identifiable, Hashable, Sendable {
                 continue
             }
 
+            let duplicates = duplicatesByKey[key] ?? []
+            var aliases = ship.aliases
+            for duplicate in duplicates {
+                for alias in [duplicate.name] + duplicate.aliases where !aliases.contains(alias) {
+                    aliases.append(alias)
+                }
+            }
+
             let candidate = CCUUpgradeCatalogShip(
                 numericID: ship.id,
                 key: key,
@@ -113,7 +131,8 @@ nonisolated struct CCUUpgradeCatalogShip: Identifiable, Hashable, Sendable {
                 storeAvailability: ship.storeAvailability,
                 storeAvailable: ship.storeAvailable,
                 imageURL: ship.imageURL,
-                aliases: ship.aliases
+                aliases: aliases,
+                duplicateIDs: duplicates.map(\.id)
             )
 
             if let existing = shipsByKey[key] {
@@ -784,6 +803,9 @@ nonisolated struct CCUUpgradeShipIndex: Sendable {
 
         for ship in ships {
             numericShips[ship.numericID] = numericShips[ship.numericID] ?? ship
+            for id in ship.duplicateIDs {
+                numericShips[id] = numericShips[id] ?? ship
+            }
             keyedShips[ship.key] = keyedShips[ship.key] ?? ship
             keyedShips[UpgradeTitleParser.normalizedShipKey(ship.name)] = keyedShips[ship.key] ?? ship
             keyedShips[

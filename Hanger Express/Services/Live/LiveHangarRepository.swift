@@ -627,12 +627,12 @@ final class LiveHangarRepository: HangarRepository {
 
     // Opening a newly claimed gift only needs recent pledges. Leave the saved
     // inventory and its refresh cursor untouched until Event Rewards closes.
-    func recentEventRewards(for session: UserSession) async throws -> [HangarPackage] {
+    func recentEventRewards(for session: UserSession, event: RewardEvent) async throws -> [HangarPackage] {
         try validate(session: session)
         let client = RSIAccountHTTPPageClient(cookies: session.cookies)
         let page = try await client.fetchPledgePage(page: 1, pageSize: pledgePageSize)
         guard !page.accessDenied else { throw RewardError.session }
-        let rewards = page.items.filter { ($0.id ?? 0) > 0 && RewardBatch.matchedDay(title: $0.title) != nil }
+        let rewards = page.items.filter { ($0.id ?? 0) > 0 && RewardBatch.matchedDay(title: $0.title, event: event) != nil }
         return try await inventoryNormalizer.hangar(rewards, catalog: nil).packages
     }
 
@@ -4242,17 +4242,20 @@ nonisolated enum RSIAccountHTMLParser {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func decodeHTMLEntities(_ value: String) -> String {
+    static func decodeHTMLEntities(_ value: String) -> String {
+        guard value.contains("&") else { return value }
         var result = value
             .replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&hellip;", with: "…")
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
             .replacingOccurrences(of: "&#39;", with: "'")
             .replacingOccurrences(of: "&apos;", with: "'")
 
-        guard let regex = try? NSRegularExpression(pattern: #"&#(x?[0-9A-Fa-f]+);"#) else {
+        guard result.contains("&#"),
+              let regex = try? NSRegularExpression(pattern: #"&#([xX]?[0-9A-Fa-f]+);"#) else {
             return result
         }
 
@@ -10545,6 +10548,7 @@ nonisolated enum HangarPledgeSummaryParser {
         alsoContains: [String],
         excluding excludedTitles: [String]
     ) -> [String] {
+        let excludedTitles = excludedTitles.map(RSIAccountHTMLParser.decodeHTMLEntities)
         var seenKeys = Set(excludedTitles.map(normalizedKey).filter { !$0.isEmpty })
         var titles: [String] = []
 
@@ -10568,11 +10572,11 @@ nonisolated enum HangarPledgeSummaryParser {
     }
 
     private static func visibleCandidates(from titles: [String]) -> [String] {
-        titles.flatMap { splitCandidates(from: $0) }
+        titles.flatMap { splitCandidates(from: RSIAccountHTMLParser.decodeHTMLEntities($0)) }
     }
 
     private static func residualCandidates(from containsSummary: String, excluding excludedTitles: [String]) -> [String] {
-        var residual = normalizedWhitespace(containsSummary)
+        var residual = normalizedWhitespace(RSIAccountHTMLParser.decodeHTMLEntities(containsSummary))
 
         for title in excludedTitles
             .map(cleanedTitle)
@@ -10590,7 +10594,8 @@ nonisolated enum HangarPledgeSummaryParser {
 
     private static func splitCandidates(from value: String) -> [String] {
         normalizedWhitespace(value)
-            .replacingOccurrences(of: "#", with: "\n")
+            // A truncated entity such as &#0... must stay attached to its title.
+            .replacingOccurrences(of: #"(?<!&)#"#, with: "\n", options: .regularExpression)
             .replacingOccurrences(of: "•", with: "\n")
             .replacingOccurrences(of: "|", with: "\n")
             .replacingOccurrences(of: ";", with: "\n")
@@ -10640,8 +10645,12 @@ nonisolated enum HangarPledgeSummaryParser {
             return true
         }
 
-        return key.range(
-            of: #"^(?:and )?\d+ (?:items?|ships?|vehicles?)$"#,
+        return isCountSummary(key)
+    }
+
+    static func isCountSummary(_ title: String) -> Bool {
+        title.range(
+            of: #"^(?:and )?\d+ (?:items?|ships?|vehicles?)(?: and \d+ (?:items?|ships?|vehicles?))*(?: and)?$"#,
             options: .regularExpression
         ) != nil
     }

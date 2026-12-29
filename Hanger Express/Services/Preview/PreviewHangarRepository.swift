@@ -648,7 +648,10 @@ private func referenceDate(year: Int, month: Int, day: Int) -> Date {
 }
 
 private func sampleURL(_ slug: String) -> URL? {
-    URL(string: "https://cdn.robertsspaceindustries.com/static/images/store/\(slug).jpg")
+    #if HANGAR_BENCHMARKS
+    if BenchmarkDashboardView.requestedSize != nil { return nil }
+    #endif
+    return URL(string: "https://cdn.robertsspaceindustries.com/static/images/store/\(slug).jpg")
 }
 
 #if DEBUG || HANGAR_BENCHMARKS

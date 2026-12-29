@@ -15,6 +15,30 @@ struct InventoryPresentationTests {
                            dictionaryVersion: language == .original ? nil : 1, cacheGeneration: generation, upgradedNames: upgraded, section: section)
     }
 
+    @Test func hangarSortUsesDisplayedDateAndCurrentValueWithoutSplittingCopies() throws {
+        func pledge(_ id: Int, title: String, date: TimeInterval, price: Decimal) -> HangarPackage {
+            HangarPackage(id: id, title: title, status: "Attributed", insurance: "",
+                          acquiredAt: Date(timeIntervalSince1970: date),
+                          originalValueUSD: 0, currentValueUSD: price,
+                          canGift: true, canReclaim: true, canUpgrade: false, contents: [])
+        }
+        let groups = [
+            pledge(1, title: "Ship A", date: 20, price: 100),
+            pledge(2, title: "Reward", date: 40, price: 0),
+            pledge(3, title: "Ship B", date: 10, price: 100),
+            pledge(4, title: "Ship C", date: 20, price: 60),
+            pledge(5, title: "Ship A", date: 5, price: 100)
+        ].groupedForInventoryDisplay
+
+        func ids(_ order: HangarSortOrder) -> [String] {
+            groups.sorted(by: order.precedes).map(\.id)
+        }
+        #expect(ids(.newestFirst) == ["2", "1-5", "4", "3"])
+        #expect(ids(.oldestFirst) == ["3", "1-5", "4", "2"])
+        #expect(ids(.lowestPriceFirst) == ["2", "4", "1-5", "3"])
+        #expect(ids(.highestPriceFirst) == ["1-5", "3", "4", "2"])
+    }
+
     @Test func backgroundPresentationPreservesGroupingStableIDsAndMemberLookups() async throws {
         let workload = BenchmarkInventory.make(pledgeCount: 1000)
         let index = try await presentation(workload)

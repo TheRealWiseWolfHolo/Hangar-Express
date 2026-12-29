@@ -4,6 +4,7 @@ import UIKit
 
 struct CCUUpgradeCalculatorView: View {
     let snapshot: HangarSnapshot
+    let history: CCUShipHistory
     let reloadToken: UUID?
     let itemTranslationDictionaryRefreshGeneration: Int
 
@@ -193,6 +194,7 @@ struct CCUUpgradeCalculatorView: View {
                 CCUUpgradeShipPickerView(
                     role: role,
                     ships: selectableShips(for: role),
+                    history: history,
                     selectedKey: binding(for: role),
                     reloadToken: reloadToken,
                     itemTranslator: itemTranslator
@@ -699,6 +701,7 @@ private struct CCUUpgradeShipSelectionRow: View {
 private struct CCUUpgradeShipPickerView: View {
     let role: CCUUpgradeShipPickerRole
     let ships: [CCUUpgradeCatalogShip]
+    let history: CCUShipHistory
     @Binding var selectedKey: String?
     let reloadToken: UUID?
     let itemTranslator: HangarItemTranslator
@@ -706,43 +709,45 @@ private struct CCUUpgradeShipPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var isSearchPresented = false
-
-    private var filteredShips: [CCUUpgradeCatalogShip] {
-        let normalizedSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
-        guard !normalizedSearchText.isEmpty else {
-            return ships
-        }
-
-        return ships.filter { $0.searchHaystack(using: itemTranslator).contains(normalizedSearchText) }
-    }
+    @State private var recentKeys: [String] = []
 
     var body: some View {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
+        let matches = query.isEmpty ? ships : ships.filter { $0.searchHaystack(using: itemTranslator).contains(query) }
+        let recent = query.isEmpty ? recentKeys.compactMap { key in ships.first { $0.key == key } } : []
+
         List {
-            if filteredShips.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView(
                     "No Matching Ships",
                     systemImage: "magnifyingglass",
                     description: Text("Try a different ship name or manufacturer.")
                 )
+            } else if recent.isEmpty {
+                rows(matches)
             } else {
-                ForEach(filteredShips) { ship in
-                    Button {
-                        selectedKey = ship.key
-                        isSearchPresented = false
-                        searchText = ""
-                        dismiss()
-                    } label: {
-                        CCUUpgradeShipPickerRow(
-                            ship: ship,
-                            isSelected: selectedKey == ship.key,
-                            reloadToken: reloadToken,
-                            itemTranslator: itemTranslator
-                        )
+                Section {
+                    rows(recent)
+                } header: {
+                    HStack {
+                        Text("Recent ships")
+                        Spacer()
+                        Button("Clear") {
+                            history.clear()
+                            recentKeys = []
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("ccu.clearHistory")
                     }
-                    .buttonStyle(.plain)
+                }
+                if recent.count < ships.count {
+                    Section("Other ships") {
+                        rows(ships.filter { !recentKeys.contains($0.key) })
+                    }
                 }
             }
         }
+        .onAppear { recentKeys = history.keys }
         .navigationTitle(role.title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
@@ -751,6 +756,26 @@ private struct CCUUpgradeShipPickerView: View {
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Search ships"
         )
+    }
+
+    private func rows(_ options: [CCUUpgradeCatalogShip]) -> some View {
+        ForEach(options) { ship in
+            Button {
+                history.record(ship.key)
+                selectedKey = ship.key
+                isSearchPresented = false
+                searchText = ""
+                dismiss()
+            } label: {
+                CCUUpgradeShipPickerRow(
+                    ship: ship,
+                    isSelected: selectedKey == ship.key,
+                    reloadToken: reloadToken,
+                    itemTranslator: itemTranslator
+                )
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 

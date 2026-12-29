@@ -1,5 +1,63 @@
 # Changelog
 
+## v1.1.4
+
+### English
+
+#### Hangar and refresh
+
+- Pull down a little in Hangar, Fleet, Buy Back, or Account to see the exact time of the last refresh and how long ago it was.
+- Pull farther and release to refresh. Hangar and Fleet update together. Buy Back refreshes on its own. On Account, the same gesture runs Full Refresh.
+- Sort Hangar items by date or price in either direction. Newest First is the default, and the app remembers your choice.
+
+#### CCU Calculator and ship details
+
+- The CCU calculator remembers your last five ships per account. Eligible ships appear first in both pickers. Tap Clear to erase the history.
+- Searching for 600i now shows Touring and Explorer once each. Older CCUs still match the correct variant.
+- Dragonfly Star Kitten Edition and Dragonfly Black now show separate details, prices, and store availability.
+- Fleet now credits the RSI Ship Matrix for loadout data. We removed SPViewer from ship details and Special Thanks.
+
+#### Event Rewards
+
+- Pull down in Event Rewards to check for new daily gift calendars. New calendars can now appear without an app update.
+- Fixed an issue that could leave the Luminalia calendar stuck on the loading screen. Active events open faster and show saved claims while they load.
+- Active events appear first. Open a past event to review matching Hangar gifts and claims RSI confirmed on this device. Past events are read-only.
+
+#### Startup and display
+
+- A single loading banner appears when you open or return to the app. “Ready” stays for one second. If loading fails, the message tells you whether it happened on startup or resume.
+- After an update, inventory refreshes once even if automatic refresh is set to Never. You can keep browsing until the warning clears automatically.
+- Pledge summaries now display special characters correctly. Cloud translation skips incomplete names, placeholders, and item counts.
+- Read these notes again in Settings → Help & Feedback → What’s New.
+
+### 简体中文
+
+#### 机库与刷新
+
+- 在机库、舰队、回购或账户页面轻轻下拉，即可查看上次刷新的具体时间和距今时长。
+- 继续下拉后松开即可刷新。机库和舰队会一起更新，回购单独刷新。在账户页面执行同样的操作会触发完整刷新。
+- 机库支持按日期或价格升序、降序排列。默认按日期从新到旧排序，应用会记住你的选择。
+
+#### CCU 计算器与舰船详情
+
+- CCU 计算器会为每个账户记住最近选择的五艘舰船。选择来源或目标舰船时，符合条件的最近记录会排在最前面。轻点“清除”即可删除记录。
+- 搜索 600i 时，旅行版和探索版各显示一次。旧版 CCU 仍能匹配到正确的型号。
+- Dragonfly Star Kitten Edition 和 Dragonfly Black 现已分开显示，各自的详情、价格和在售状态不再混用。
+- 舰队中的舰船详情页现已注明挂载数据来自 RSI 舰船参数表。已从舰船详情和“特别鸣谢”中移除 SPViewer。
+
+#### 活动奖励
+
+- 在“活动奖励”列表下拉即可查看新的每日礼物日历，无需更新应用。
+- 修复了光灯节日历可能一直停留在加载界面的问题。进行中的活动打开更快，加载时也能查看已保存的领取记录。
+- 进行中的活动排在最前面。打开往期活动可查看机库中对应的礼物和本机保存的 RSI 领取确认记录。往期活动仅供查看，无法再领取礼物。
+
+#### 启动与显示
+
+- 启动应用或从后台返回时，顶部统一显示“加载中”，完成后显示一秒“已就绪”。如有错误，提示会说明问题出在启动还是恢复阶段。
+- 更新应用后，库存会自动刷新一次，即使自动刷新设为“从不”也会执行。刷新期间可继续浏览，完成后提示会自动消失。
+- 认购摘要中的特殊字符现在能正确显示。云端翻译会跳过不完整的名称、占位文字和物品数量。
+- 可随时前往“设置”→“帮助与反馈”→“更新内容”再次查看本次更新说明。
+
 ## v1.1.3 — In development
 
 ### English

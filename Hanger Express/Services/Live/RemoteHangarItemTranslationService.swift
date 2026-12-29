@@ -66,7 +66,10 @@ nonisolated struct RemoteHangarItemTranslationCandidate: Hashable, Sendable {
     let kind: RemoteHangarItemTranslationKind
 
     init?(source: String, kind: RemoteHangarItemTranslationKind) {
-        let remoteSafeSource = Self.removingCouponCode(from: source)
+        // Cached snapshots and buybacks can bypass the current pledge parser.
+        // Decode before checking for coupon codes, private text and dictionary hits.
+        let decoded = RSIAccountHTMLParser.decodeHTMLEntities(source)
+        let remoteSafeSource = Self.removingCouponCode(from: decoded)
         let containsControlCharacter = remoteSafeSource.unicodeScalars.contains {
             ($0.value <= 0x1F && $0.value != 0x09) || $0.value == 0x7F
         }
@@ -88,13 +91,23 @@ nonisolated struct RemoteHangarItemTranslationCandidate: Hashable, Sendable {
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        guard !normalizedSource.isEmpty, normalizedSource.count <= 160 else {
+        guard !normalizedSource.isEmpty, normalizedSource.count <= 160,
+              !normalizedSource.contains("..."), !normalizedSource.contains("…"),
+              !normalizedSource.contains("&#"), !normalizedSource.hasSuffix("&"),
+              !Self.placeholderLabels.contains(normalizedSource.lowercased()),
+              !HangarPledgeSummaryParser.isCountSummary(normalizedSource.lowercased()) else {
             return nil
         }
 
         self.source = normalizedSource
         self.kind = kind
     }
+
+    private static let placeholderLabels: Set<String> = [
+        "rsi pledge entitlement", "extracted from the rsi pledge summary",
+        "untitled item", "untitled pledge", "untitled buy back", "unknown",
+        "and", "contains", "also contains", "contents", "included", "includes"
+    ]
 
     private static func removingCouponCode(from source: String) -> String {
         let fullRange = NSRange(source.startIndex ..< source.endIndex, in: source)

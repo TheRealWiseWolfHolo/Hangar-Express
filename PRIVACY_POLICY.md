@@ -30,11 +30,24 @@ App Lock starts off. It does not cancel account operations already submitted.
 The app does not automatically send your RSI password, cookies, full hangar,
 purchase history, or saved account snapshot to the developer.
 
+The CCU calculator saves the five most recently selected ship keys per account
+in local preferences under a hashed account identifier. It does not save typed
+searches. Clear this history in the ship picker or by removing the account.
+Clearing the local cache or all saved accounts clears all recent ships.
+
 Event Rewards stores acknowledgement of its browser automation notice locally
-using a hashed account identifier and notice version. Opening the Luminalia calendar
-loads RSI in a temporary browser using the selected account’s session cookies.
+using a hashed account identifier and notice version. The event list downloads
+public calendar dates, titles, gift counts and RSI page identifiers. This request
+includes no RSI cookies, account identifiers or claim history. Opening an active
+calendar loads RSI in a temporary browser using the selected account’s session cookies.
 Once you confirm a selection, the app clicks eligible gift cards on RSI’s page
 and refreshes your Hangar once when you close Event Rewards if at least one gift was claimed.
+
+For each account, the app saves event identifiers and the gift days RSI confirmed
+as claimed in local preferences under a hashed account identifier. Past events
+show those days and matching gifts from your saved Hangar without opening the RSI
+calendar. Removing the account deletes its saved claim days. Clearing the local
+cache or all saved accounts deletes all saved claim days.
 
 ## Network services
 

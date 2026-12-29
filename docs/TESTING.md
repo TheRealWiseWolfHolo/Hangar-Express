@@ -241,6 +241,32 @@ original technical error in the existing diagnostic path where one is collected.
 
 ### Event Rewards
 
+The calendar list accepts version 1 public event metadata. A valid empty list
+means there are no calendars. If the list cannot be refreshed, the app shows a
+retry notice and retains the open list or falls back to the bundled 2956 event.
+Pull down on the list to refresh it. Each open calendar keeps its own event.
+Check the Active Events and Past Events sections for empty lists, start and
+end boundaries, and newest-ended-first ordering. The optional `endsAt` is
+exclusive and separate from the last gift release. Calendars appear at their
+first release. The app uses the 2956 widget expiry for the original 2956 feed
+and otherwise defaults to one day after the last gift when no end is provided.
+
+Exercise a different year and gift count using the local WebKit fixtures. Verify
+that changing a widget ID works, that a second widget or replaced root blocks
+claims, and that gift and pledge matches belong to the selected event. Dates
+describe the daily schedule. Within the active window, only RSI card states
+determine eligibility. The hidden browser skips image, media and font loads.
+Check that a parsed document with two stable calendar reads still rejects
+loading and disabled-only placeholders, and that redeemed artwork URLs are readable.
+
+Past events are view-only. Verify that an expired event opens without a browser,
+reload link, single claim or Claim All button. The archive combines matched Hangar
+pledges with confirmed days saved for that account and event. Days without a
+matching pledge can still appear, including delayed deliveries. Missing records
+do not prove a gift went unclaimed. Check account removal and cache clearing.
+With a calendar left open across expiry, verify that no further claims start,
+including from a previously enabled card. Never submit live test claims.
+
 Use the EventRewardsTests suite for the local WebKit calendar, account operation
 guards, refresh sequencing and error handling. The HTML fixture has a restrictive
 content security policy and no network resources. The official URL is the base
@@ -248,7 +274,10 @@ URL for local HTML. No account cookies are installed.
 
 PerformanceUITests/testOfflineEventRewards uses the UI benchmark scheme, an
 isolated account with no cookies, local HTML and the preview repository. It covers
-the Chinese acknowledgement, cancellation, individual claim progress and the remaining Claim All count. The unit suite verifies that individual and batch claims in one visit trigger one Hangar refresh on dismissal, including refresh failures.
+the Chinese acknowledgement, an archived gift, cancellation, individual claim
+progress and the remaining Claim All count. The unit suite verifies that
+individual and batch claims in one visit trigger one Hangar refresh on dismissal,
+including refresh failures.
 The simulator uses a bundled image stand-in for claimed gifts and checks that the
 Day 5 name appears only after redemption. It opens the new gift before any
 Hangar refresh, returns to the same calendar and claims the remaining four

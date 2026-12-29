@@ -1,5 +1,27 @@
 import Foundation
 
+nonisolated enum HangarSortOrder: String, Sendable {
+    case newestFirst, oldestFirst, lowestPriceFirst, highestPriceFirst
+
+    func precedes(_ lhs: GroupedHangarPackage, _ rhs: GroupedHangarPackage) -> Bool {
+        let left = lhs.representative
+        let right = rhs.representative
+        switch self {
+        case .newestFirst:
+            return left.acquiredAt > right.acquiredAt
+        case .oldestFirst:
+            return left.acquiredAt < right.acquiredAt
+        case .lowestPriceFirst, .highestPriceFirst:
+            if left.currentValueUSD == right.currentValueUSD {
+                return left.acquiredAt > right.acquiredAt
+            }
+            return self == .lowestPriceFirst
+                ? left.currentValueUSD < right.currentValueUSD
+                : left.currentValueUSD > right.currentValueUSD
+        }
+    }
+}
+
 nonisolated struct InventoryPresentationKey: Hashable, Sendable {
     let accountID: UUID
     let hangarRevision: UInt64
