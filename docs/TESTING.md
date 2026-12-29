@@ -103,30 +103,22 @@ Check screenshots, runtime warnings, skips, and actual case counts separately.
 A passing test does not mean warning-free UI, verified mail delivery, or proven
 behavior on a signed physical device. Live RSI sign-in and payments are not fixtures.
 
-## CI and Release builds
+## Local simulator suites and Release builds
 
-GitHub Actions compiles the unsigned Debug app and tests once on the
-`xcode-27` runner. The build script explicitly clears the five remote URL
-settings and the support address, checks the resulting Info.plist, and packages
-only the simulator app (including its test plug-in) and the test manifest.
-No private settings or signing credentials are required. The build artifact
-expires after one day.
+GitHub Actions runs the repository hygiene check. To build and run the iOS
+tests locally, select Xcode, install the iOS 27.0 simulator runtime, and run
+the commands below from the repository root.
 
-Four independent jobs use that bundle with `test-without-building` on fresh
-iPhone 17 simulators running iOS 27.0. Each boots its simulator before testing
-and uses a single simulator without parallel clones. Security, WBCCU checkout,
-and Event Rewards each run in their own job because they use WebKit. The unit
-job runs the rest of the scheme. Keep the matrix in `.github/workflows/ios-tests.yml`
-and the suite list in `scripts/ci_ios_test.sh` in sync. A job with no passing
-tests fails. Test logs and result bundles are retained for 14 days.
-
-To reproduce the CI split locally with Xcode selected and iOS 27.0 installed,
-run the following from the repository root. The script deletes only the
-simulator it creates for each job. Local results stay in the temporary folder.
+The build script clears the five remote URL settings and the support address,
+checks the resulting Info.plist, and packages the unsigned Debug app and tests
+once. Each suite uses that bundle on a fresh iPhone 17 simulator. The three
+WebKit suites run separately from the remaining unit tests. The test script
+fails if no tests pass and deletes only the simulator it created. Logs and
+result bundles stay in `$RUNNER_TEMP`.
 
 ```sh
 export RUNNER_TEMP="$(mktemp -d)"
-bash scripts/ci_ios_build.sh
+bash scripts/ci_ios_build.sh &&
 for suite in unit RSISecurityWebViewTests WBCCUCheckoutScriptTests EventRewardsTests; do
   bash scripts/ci_ios_test.sh "$suite" || break
 done
@@ -137,7 +129,7 @@ Normal Release builds require the six private settings listed in
 addresses fail Release validation; Debug feedback stays disabled until configured.
 Never upload private build settings, real support addresses, or local test artifacts.
 
-Performance workloads are excluded from normal unit CI. See [performance](PERFORMANCE.md).
+Run [performance checks](PERFORMANCE.md) separately.
 
 ## Device privacy checks
 
