@@ -34,7 +34,7 @@ struct ContentView: View {
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     guard newPhase == .active else {
-                        appModel.handleAppDidLeaveActiveState()
+                        appModel.handleAppDidLeaveActiveState(enteredBackground: newPhase == .background)
                         Task {
                             await OnDeviceHangarItemTranslationService.shared.flushPersistedCache()
                         }

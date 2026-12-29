@@ -6,8 +6,14 @@
 "App Language" = "应用语言";
 "Appearance" = "外观";
 "Choose the app language and appearance." = "选择应用语言和外观。";
-"App Updated" = "应用已更新";
-"Hangar Express was updated from %@ to %@. Run a full refresh so your cached hangar, fleet, buy-back, and log data stay in sync with this build." = "机库通已从 %@ 更新到 %@。请执行一次完整刷新，以确保缓存的机库、舰队、回购和日志数据与当前版本保持同步。";
+"Refreshing inventory. Some details may be out of date until the refresh finishes." = "正在刷新库存。刷新完成前，部分数据可能不是最新的。";
+"Sort your Hangar by date or price." = "机库可按日期或价格排序。";
+"Pull down to see the last refresh time. Pull farther and release to refresh." = "轻轻下拉查看上次刷新时间，继续下拉后松开即可刷新。";
+"Pull down on Account for a full refresh." = "在账户页面下拉即可执行完整刷新。";
+"The CCU calculator remembers your last five ship selections." = "CCU 计算器会记住最近选择的五艘舰船。";
+"Searching for 600i now shows each variant once." = "搜索 600i 时，旅行版和探索版不再重复显示。";
+"Event calendars load faster. Open past events to see the gifts you claimed." = "活动日历加载更快。打开往期活动即可查看已领取的礼物。";
+"Keep browsing while your inventory refreshes after an app update." = "更新应用后，库存会自动刷新，期间可继续浏览。";
 "What's New" = "更新内容";
 "Connection problems are easier to investigate with more detailed support logs." = "连接出现问题时，诊断日志会提供更多信息，方便排查原因。";
 "Your profile now shows your access to Star Citizen and Squadron 42." = "个人资料卡片现在会显示您是否拥有星际公民和42中队的游戏权限。";
@@ -72,12 +78,10 @@
 "the buy-back data" = "回购数据";
 "the hangar log" = "机库日志";
 "the account overview" = "账户概览";
-"Starting Hangar Express" = "正在启动 机库通";
-"Restoring your saved RSI session and local cache." = "正在恢复你保存的 RSI 会话和本地缓存。";
+"Error while opening the app" = "启动应用时出错";
+"Error while resuming the app" = "返回应用时出错";
 "This saved RSI account needs a fresh sign-in before live refresh can continue." = "这个已保存的 RSI 账户需要重新登录后才能继续实时刷新。";
 "Unable to refresh %@. %@" = "无法刷新 %@。%@";
-"Waking Up" = "正在唤醒";
-"Checking your saved RSI session and cached hangar data." = "正在检查你保存的 RSI 会话和缓存的机库数据。";
 "Your saved RSI session is no longer valid. Sign in again to continue refreshing live data." = "你保存的 RSI 会话已失效。请重新登录以继续刷新实时数据。";
 "Waiting for RSI to post the new melt entry to your hangar log." = "正在等待 RSI 将新的回收记录写入你的机库日志。";
 "RSI has not posted the new melt log entry yet. Checking again." = "RSI 还没有写入新的回收日志记录。正在再次检查。";
@@ -329,6 +333,14 @@
 "Stored Cookies" = "已存储 Cookie";
 "Stored Credentials" = "已存储凭据";
 "Last Refresh" = "上次刷新";
+"Last refresh · %@" = "上次刷新 · %@";
+"Just now" = "刚刚";
+"Pull further to refresh" = "继续下拉刷新";
+"Release to refresh" = "松开即可刷新";
+"Pull further for full refresh" = "继续下拉可执行完整刷新";
+"Release for full refresh" = "松开即可执行完整刷新";
+"Recent ships" = "最近选择的舰船";
+"Other ships" = "其他舰船";
 "Unknown" = "未知";
 "None" = "无";
 "Keychain" = "钥匙串";
@@ -495,7 +507,6 @@
 "The refresh diagnostics log was copied to the clipboard so the tester can send it to you." = "刷新诊断日志已复制到剪贴板，现在可以发送给开发者。";
 "Starting the hangar refresh." = "正在开始机库刷新。";
 "Later" = "稍后";
-"Refresh Now" = "立即刷新";
 "Refresh Failed" = "刷新失败";
 "Hangar Express" = "机库通";
 "RSI Login" = "RSI 登录";
@@ -507,6 +518,11 @@
 "Finished Login" = "完成登录";
 "Refresh" = "刷新";
 "Sort" = "排序";
+"Date" = "日期";
+"Newest First" = "从新到旧";
+"Oldest First" = "从旧到新";
+"Low to High" = "从低到高";
+"High to Low" = "从高到低";
 "Sort Fleet" = "舰队排序";
 "Search ships, manufacturers, functions" = "搜索舰船、制造商、职能";
 "Tools" = "工具";
@@ -654,7 +670,6 @@
 "Switch to one-column cards" = "切换到单列卡片";
 "Open Source Page" = "打开来源页面";
 "Wiki" = "百科";
-"SPViewer" = "SPViewer";
 "Crew 1" = "乘员 1";
 "SHIP OVERVIEW" = "舰船概览";
 "Variant-specific ship profile" = "该变体专属舰船资料";
@@ -668,7 +683,7 @@
 "DESCRIPTION" = "描述";
 "Directly sourced from the ship page" = "直接来自舰船页面";
 "LOADOUT" = "挂载";
-"Powered by SPViewer." = "由 SPViewer 提供支持。";
+"RSI Ship Matrix" = "RSI 舰船参数表";
 "WEAPONS & UTILITY" = "武器与功能";
 "COMPONENTS" = "组件";
 "%lld total across %lld entries" = "共 %lld 个，分布在 %lld 条记录";
@@ -1792,8 +1807,16 @@
 
 /* Event Rewards */
 "Event Rewards" = "活动奖励";
-"Luminalia 2956" = "2956 光灯节";
-"13 daily gifts · December 10–22, 2026" = "2026 年 12 月 10 日至 22 日 · 共 13 份礼物";
+"Loading reward calendars…" = "正在加载奖励日历…";
+"Could not update events. Pull down to retry." = "无法更新活动，请下拉重试。";
+"Active Events" = "进行中的活动";
+"No active events." = "暂无进行中的活动。";
+"No past events." = "暂无往期活动。";
+"Saved claims" = "已保存的领取记录";
+"This event is not active." = "此活动不在进行中。";
+"No saved claims for this event." = "暂无此活动的领取记录。";
+"Shows gifts found in this Hangar or confirmed by RSI on this device. Refresh your Hangar if a gift is missing." = "仅显示当前账户机库中的活动礼物和 RSI 在此设备上确认的领取记录。如有遗漏，请刷新机库。";
+"%lld daily gifts · %@" = "%2$@ · 共 %1$lld 份礼物";
 "Before you claim" = "领取前须知";
 "Hangar Express is independent of Cloud Imperium Games. This tool uses an embedded browser to click gift cards on your behalf. RSI restricts automation. Using this tool may put your account at risk." = "机库通与 Cloud Imperium Games 无隶属关系。本工具会通过内置浏览器代你点击礼物卡片。RSI 限制自动化操作，使用本工具可能给你的账户带来风险。";
 "Claim All clicks available gifts in order. Confirm the account and days first. If you claim any gifts, your Hangar refreshes once when you close Event Rewards." = "一键领取会依次点击可领取的礼物。领取前请确认账户和日期。成功领取礼物后，退出活动奖励时会统一刷新一次机库。";
@@ -1806,7 +1829,7 @@
 "Confirm gift claim" = "确认领取礼物";
 "Claim %lld gift(s)" = "领取 %lld 份礼物";
 "RSI account: %@\nGift days: %@\nAfter a successful claim, your Hangar will refresh when you close Event Rewards." = "RSI 账户：%@\n领取天数编号：%@\n成功领取后，退出活动奖励时会统一刷新机库。";
-"%lld of 13 gifts claimed" = "已领取 %lld / 13 份礼物";
+"%lld of %lld gifts claimed" = "已领取 %lld / %lld 份礼物";
 "Stopping…" = "正在停止…";
 "Stop after this gift" = "领完这份后停止";
 "No gifts available" = "暂无可领取的礼物";

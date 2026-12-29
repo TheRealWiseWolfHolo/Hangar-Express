@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Observation
 
@@ -71,7 +70,7 @@ final class AccountOperationCoordinator {
         pending.remove(key(session)); persistPending()
     }
     private func key(_ session: UserSession) -> String {
-        SHA256.hash(data: Data(session.accountKey.utf8)).map { String(format: "%02x", $0) }.joined()
+        UserSession.storageHash(for: session.accountKey)
     }
     private func persistPending() { defaults.set(pending.sorted(), forKey: pendingKey) }
 

@@ -195,7 +195,7 @@ nonisolated enum UpgradeTitleParser {
     }
 
     private static let legacyShipAliases = [
-        "dragonfly star kitten edition": "dragonfly black",
+        "dragonfly star kitten": "dragonfly star kitten edition",
         "idris m frigate": "idris m",
         "idris p frigate": "idris p",
         "f7c m hornet mk i": "f7c m super hornet mk i",
@@ -526,7 +526,7 @@ nonisolated struct HostedShipCatalogClient: Sendable {
                     msrpUSD: ship.msrpUSD,
                     msrpLabel: ship.msrpLabel?.nilIfEmpty,
                     storeAvailability: ship.storeAvailabilityLabel,
-                    storeAvailable: ship.storeAvailable ?? ship.purchasable,
+                    storeAvailable: ship.purchasable ?? ship.storeAvailable,
                     canonicalName: ship.canonicalName?.nilIfEmpty,
                     displayDuplicateOf: ship.displayDuplicateOf?.nilIfEmpty,
                     hiddenInCatalog: ship.hiddenInCatalog == true,
@@ -888,8 +888,8 @@ nonisolated struct RSIShipDetailCatalog: Sendable {
         let componentSummary: SpecificationSummary
         let weaponsUtilitySummary: SpecificationSummary
         let pageURL: URL?
-        let spviewerPageURL: URL?
-        let unavailableReason: String?
+        let usesRSIShipMatrix: Bool
+        let isUnavailable: Bool
 
         var roleSummary: String? {
             FleetRoleFormatter.summary(type: career, focus: role)
@@ -906,14 +906,6 @@ nonisolated struct RSIShipDetailCatalog: Sendable {
             default:
                 return nil
             }
-        }
-
-        var isUnavailable: Bool {
-            unavailableReason?.nilIfEmpty != nil
-        }
-
-        var sourceDetailURL: URL? {
-            spviewerPageURL ?? pageURL
         }
 
         var hasSpecificationData: Bool {
@@ -1084,8 +1076,8 @@ nonisolated struct HostedShipDetailCatalogClient: Sendable {
                     componentSummary: ship.componentSummary,
                     weaponsUtilitySummary: ship.weaponsUtilitySummary,
                     pageURL: ship.pageURL,
-                    spviewerPageURL: ship.spviewerPageURL,
-                    unavailableReason: ship.unavailableReason?.nilIfEmpty
+                    usesRSIShipMatrix: payload.usesRSIShipMatrix,
+                    isUnavailable: ship.unavailableReason?.nilIfEmpty != nil
                 )
             },
             manufacturers: payload.manufacturers.map { $0.catalogManufacturer }
@@ -1384,6 +1376,7 @@ private nonisolated struct RemoteHostedLimitedShipSale: Decodable {
 }
 
 private nonisolated struct RemoteHostedShipDetailCatalogPayload: Decodable {
+    let usesRSIShipMatrix: Bool
     let manufacturers: [RemoteHostedManufacturer]
     let ships: [RemoteHostedShipDetail]
 
@@ -1391,6 +1384,9 @@ private nonisolated struct RemoteHostedShipDetailCatalogPayload: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         manufacturers = try container.decodeIfPresent([RemoteHostedManufacturer].self, forKey: .manufacturers) ?? []
         ships = try container.decode([RemoteHostedShipDetail].self, forKey: .ships)
+        // Cached feeds predate the Matrix collector. Only credit an identified source.
+        usesRSIShipMatrix = try container.decodeIfPresent(String.self, forKey: .detailSourceURL)
+            == "https://robertsspaceindustries.com/en/ship-matrix"
     }
 
     func manufacturer(named name: String?, slug: String?) -> RSIShipCatalog.Manufacturer? {
@@ -1410,6 +1406,7 @@ private nonisolated struct RemoteHostedShipDetailCatalogPayload: Decodable {
     private enum CodingKeys: String, CodingKey {
         case manufacturers
         case ships
+        case detailSourceURL = "detailSourceUrl"
     }
 }
 
@@ -1450,7 +1447,6 @@ private nonisolated struct RemoteHostedShipDetail: Decodable {
     let componentSummary: RSIShipDetailCatalog.SpecificationSummary
     let weaponsUtilitySummary: RSIShipDetailCatalog.SpecificationSummary
     let pageURL: URL?
-    let spviewerPageURL: URL?
     let unavailableReason: String?
 
     init(from decoder: Decoder) throws {
@@ -1496,7 +1492,6 @@ private nonisolated struct RemoteHostedShipDetail: Decodable {
             forKey: .weaponsUtilitySummary
         ) ?? .empty
         pageURL = try container.decodeIfPresent(URL.self, forKey: .pageURL)
-        spviewerPageURL = try container.decodeIfPresent(URL.self, forKey: .spviewerPageURL)
         unavailableReason = try container.decodeIfPresent(String.self, forKey: .unavailableReason)
     }
 
@@ -1527,7 +1522,6 @@ private nonisolated struct RemoteHostedShipDetail: Decodable {
         case componentSummary
         case weaponsUtilitySummary
         case pageURL = "pageUrl"
-        case spviewerPageURL = "spviewerPageUrl"
         case unavailableReason
     }
 
@@ -1786,15 +1780,11 @@ private nonisolated struct RemoteHostedShip: Decodable {
     }
 
     var storeAvailabilityLabel: String? {
-        if let storeAvailability = storeAvailability?.nilIfEmpty {
-            return storeAvailability
+        // Older reward editions inherited their base model's derived sale labels.
+        if let purchasable {
+            return purchasable ? "Available" : "Unavailable"
         }
-
-        guard let available = storeAvailable ?? purchasable else {
-            return nil
-        }
-
-        return available ? "Available" : "Unavailable"
+        return storeAvailability?.nilIfEmpty ?? storeAvailable.map { $0 ? "Available" : "Unavailable" }
     }
 }
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 nonisolated struct StoredSessionsSnapshot: Hashable, Sendable {
@@ -158,6 +159,10 @@ nonisolated struct UserSession: Hashable, Sendable, Codable, Identifiable {
     }
 
     var isReadOnly: Bool { accessLevel.isReadOnly }
+
+    static func storageHash(for account: String) -> String {
+        SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 
     var accountKey: String {
         if let loginIdentifier = credentials?.loginIdentifier.normalizedAccountKeyComponent {

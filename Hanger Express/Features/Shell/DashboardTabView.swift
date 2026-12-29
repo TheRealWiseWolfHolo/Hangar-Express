@@ -13,15 +13,35 @@ struct DashboardTabView: View {
     }
 
     var body: some View {
-        content
-            .overlay {
-                if appModel.isPreparingInventoryPresentation && appModel.selectedTab != .account {
-                    ProgressView("Preparing inventory...")
-                        .padding(20)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        .allowsHitTesting(false)
-                }
+        // TabView can draw navigation buttons over a top safe-area inset.
+        VStack(spacing: 0) {
+            if appModel.refreshIndicatorStyle == .updateWarning {
+                updateWarning
+                    .transition(.opacity)
             }
+            content
+        }
+        .animation(.easeOut(duration: 0.2), value: appModel.refreshIndicatorStyle == .updateWarning)
+    }
+
+    private var updateWarning: some View {
+        Label {
+            Text("Refreshing inventory. Some details may be out of date until the refresh finishes.")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+        .allowsHitTesting(false)
+        .accessibilityIdentifier("refresh.updateWarning")
     }
 
     private var content: some View {
@@ -53,10 +73,12 @@ struct DashboardTabView: View {
         .environment(\.locale, appLanguage.locale)
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
-                RefreshPresentationInset(
-                    presentation: appModel.refreshPresentation,
-                    transientBanner: appModel.transientBanner
-                )
+                if appModel.refreshIndicatorStyle != .updateWarning {
+                    RefreshPresentationInset(
+                        presentation: appModel.refreshPresentation,
+                        transientBanner: appModel.transientBanner
+                    )
+                }
 
                 if let itemTranslationPreloadProgress = appModel.itemTranslationPreloadProgress {
                     if shouldShowItemTranslationPreloadCard(for: itemTranslationPreloadProgress) {
@@ -163,22 +185,6 @@ struct DashboardTabView: View {
                     }
             }
         }
-        .sheet(item: versionRefreshPromptBinding) { prompt in
-            VersionRefreshPromptSheet(
-                prompt: prompt,
-                onRefreshNow: {
-                    appModel.dismissVersionRefreshPrompt()
-                    Task {
-                        await appModel.refresh(scope: .full)
-                    }
-                },
-                onLater: {
-                    appModel.dismissVersionRefreshPrompt()
-                }
-            )
-            .presentationDetents(prompt.updateNotes.isEmpty ? [.height(240)] : [.height(430), .large])
-            .presentationDragIndicator(.visible)
-        }
         .sheet(item: itemTranslationMethodPromptBinding) { prompt in
             ItemTranslationMethodChooserView(
                 prompt: prompt,
@@ -226,17 +232,6 @@ struct DashboardTabView: View {
             set: { newValue in
                 if newValue == nil {
                     appModel.dismissItemTranslationPreprocessPrompt()
-                }
-            }
-        )
-    }
-
-    private var versionRefreshPromptBinding: Binding<AppModel.VersionRefreshPrompt?> {
-        Binding(
-            get: { appModel.versionRefreshPrompt },
-            set: { newValue in
-                if newValue == nil {
-                    appModel.dismissVersionRefreshPrompt()
                 }
             }
         )
@@ -731,70 +726,6 @@ private struct ItemTranslationPreloadProgressCard: View {
 
     private var iconColor: Color {
         progress.presentationTint
-    }
-}
-
-private struct VersionRefreshPromptSheet: View {
-    let prompt: AppModel.VersionRefreshPrompt
-    let onRefreshNow: () -> Void
-    let onLater: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(prompt.title)
-                            .font(.title3.bold())
-
-                        Text(prompt.message)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if !prompt.updateNotes.isEmpty {
-                            updateNotesSection
-                        }
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-
-                Divider()
-
-                HStack(spacing: 12) {
-                    Button("Later", action: onLater)
-                        .buttonStyle(.bordered)
-
-                    Button("Refresh Now", action: onRefreshNow)
-                        .buttonStyle(.borderedProminent)
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
-
-    private var updateNotesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(prompt.updateNotesTitle)
-                .font(.headline)
-
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(prompt.updateNotes.enumerated()), id: \.offset) { _, note in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tint)
-                            .padding(.top, 3)
-
-                        Text(note)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
     }
 }
 

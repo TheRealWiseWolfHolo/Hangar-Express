@@ -24,6 +24,103 @@ final class PerformanceUITests: XCTestCase {
     }
 
     @MainActor
+    private func pull(_ app: XCUIApplication, by distance: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.41))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                    withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+
+    @MainActor
+    func testAccountDeepPullRunsFullRefresh() {
+        let app = application()
+        app.launchEnvironment["HANGAR_BENCHMARK_UI_SIZE"] = "100"
+        app.launch()
+        defer { app.terminate() }
+        assertOfflineFixture(app)
+        app.buttons["Account"].firstMatch.tap()
+        let originalCredit = app.staticTexts["$500"].firstMatch
+        XCTAssertTrue(originalCredit.waitForExistence(timeout: 10))
+        pull(app, by: 145)
+        XCTAssertTrue(originalCredit.exists)
+        pull(app, by: 345)
+        XCTAssertTrue(app.staticTexts["$145"].firstMatch.waitForExistence(timeout: 8))
+
+        // A refresh restricted to Account would leave both inventories unchanged.
+        for (tab, name) in [("Hangar", "Polaris"), ("Buy Back", "Spirit C1 Warbond")] {
+            app.buttons[tab].firstMatch.tap()
+            let updated = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name))
+            XCTAssertTrue(updated.firstMatch.waitForExistence(timeout: 8))
+        }
+    }
+
+    @MainActor
+    func testInventoryLightAndDeepPulls() {
+        let app = application()
+        app.launchEnvironment["HANGAR_BENCHMARK_UI_SIZE"] = "100"
+        defer { app.terminate() }
+        for tab in ["Hangar", "Fleet", "Buy Back"] {
+            app.launch()
+            assertOfflineFixture(app)
+            if tab != "Hangar" { app.buttons[tab].firstMatch.tap() }
+            let items = app.descendants(matching: .any)
+            let original = items.matching(NSPredicate(format: "label CONTAINS %@", "Benchmark Ship")).firstMatch
+            XCTAssertTrue(original.waitForExistence(timeout: 10))
+            pull(app, by: 145)
+            XCTAssertTrue(original.exists, "A light pull should leave \(tab) untouched")
+            pull(app, by: 345)
+            let expected = tab == "Buy Back" ? "Spirit C1 Warbond" : "Polaris"
+            let refreshed = items.matching(NSPredicate(format: "label CONTAINS %@", expected)).firstMatch
+            XCTAssertTrue(refreshed.waitForExistence(timeout: 8), "A deep pull should refresh \(tab)")
+            XCTAssertFalse(original.exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testHangarSortByDateAndPrice() {
+        let app = application()
+        app.launchEnvironment["HANGAR_BENCHMARK_UI_SIZE"] = "100"
+        app.launchEnvironment["HANGAR_PLEDGE_SORT_RELAUNCH"] = "0"
+        app.launch()
+        defer { app.terminate() }
+        assertOfflineFixture(app)
+
+        let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Benchmark Ship"))
+        func checkFirst(_ name: String) {
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(rows.firstMatch.label.contains(name), rows.firstMatch.label)
+        }
+        func choose(_ option: String) {
+            app.buttons["Sort"].firstMatch.tap()
+            let item = app.buttons[option].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            if option == "Oldest First" { captureReview(app, "Hangar sort menu") }
+            let frame = item.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            XCTAssertTrue(item.waitForNonExistence(timeout: 5))
+        }
+
+        checkFirst("Benchmark Ship 40")
+        choose("Oldest First")
+        checkFirst("Benchmark Ship 39 99")
+        choose("High to Low")
+        checkFirst("Benchmark Ship 59 59")
+        captureReview(app, "Hangar highest price first")
+        app.terminate()
+        app.launchEnvironment["HANGAR_PLEDGE_SORT_RELAUNCH"] = "1"
+        app.launch()
+        assertOfflineFixture(app)
+        checkFirst("Benchmark Ship 59 59")
+        choose("Low to High")
+        checkFirst("Benchmark Ship 40")
+        XCTAssertTrue(rows.element(boundBy: 1).label.contains("Benchmark Ship 05"))
+        choose("Newest First")
+        checkFirst("Benchmark Ship 40")
+        XCTAssertTrue(rows.element(boundBy: 1).label.contains("Benchmark Ship 01 1"))
+    }
+
+    @MainActor
     func testFleetSortSurvivesRelaunch() {
         let app = application()
         defer { app.terminate() }
@@ -70,7 +167,28 @@ final class PerformanceUITests: XCTestCase {
         app.buttons["rewards.accept"].firstMatch.tap()
         XCTAssertTrue(accept.isEnabled)
         accept.tap()
-        app.descendants(matching: .any)["rewards.luminalia"].firstMatch.tap()
+        let calendar = app.descendants(matching: .any)["rewards.21461-Luminalia-2956"].firstMatch
+        XCTAssertTrue(calendar.waitForExistence(timeout: 8))
+        let activeHeader = app.staticTexts["进行中的活动"].firstMatch
+        let pastHeader = app.staticTexts["往期活动"].firstMatch
+        let past = app.descendants(matching: .any)["rewards.10000-Winter-2955"].firstMatch
+        XCTAssertTrue(activeHeader.exists && pastHeader.exists && past.exists)
+        XCTAssertLessThan(activeHeader.frame.midY, calendar.frame.midY)
+        XCTAssertLessThan(calendar.frame.midY, pastHeader.frame.midY)
+        XCTAssertLessThan(pastHeader.frame.midY, past.frame.midY)
+        captureReview(app, "Active and past reward calendars")
+        past.tap()
+        let archive = app.navigationBars["2955 冬季活动"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Winter 2955 Day 02 - Snow Globe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["第 2 天"].exists)
+        XCTAssertFalse(app.buttons["重新加载活动日历"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ OR label BEGINSWITH %@",
+                                                        "rewards.claim.", "一键领取")).firstMatch.exists)
+        captureReview(app, "Read-only past rewards")
+        archive.buttons.firstMatch.tap()
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+        calendar.tap()
         let all = app.buttons["一键领取（5）"].firstMatch
         XCTAssertTrue(all.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["皮可光灯节立体贺卡"].waitForExistence(timeout: 8))
@@ -469,6 +587,17 @@ final class PerformanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text("Cutlass Black", "弯刀黑"))).firstMatch.waitForExistence(timeout: 5))
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", targetName)).firstMatch.tap()
         XCTAssertTrue(app.staticTexts[text("Best CCU Chain", "最佳 CCU 链")].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["ccu.source"].tap()
+        let clearHistory = app.buttons["ccu.clearHistory"]
+        XCTAssertTrue(clearHistory.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", sourceName)).count, 1)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", targetName)).firstMatch.exists)
+        captureReview(app, chinese ? "Recent ships Chinese" : "Recent ships English")
+        clearHistory.tap()
+        XCTAssertTrue(clearHistory.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sourceOption.waitForExistence(timeout: 5))
+        sourceOption.tap()
+        XCTAssertTrue(app.staticTexts[text("Best CCU Chain", "最佳 CCU 链")].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts[text("Total Savings", "总节省")].firstMatch.exists)
         XCTAssertTrue(app.staticTexts[text("New Money", "新资金")].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Source MSRP"].firstMatch.exists)

@@ -232,6 +232,17 @@ final class FakeHangarRepository: HangarRepository {
         return fullSnapshot
     }
 
+    // Inspect the optimistic update before reconciliation can replace it,
+    // even when the simulator suspends the test for several seconds.
+    func holdHangarRefresh(removing ids: Set<Int>) -> TestGate {
+        let response = TestGate()
+        hangarOverride = { _, snapshot in
+            try await response.wait()
+            return snapshot.removingPackages(withIDs: ids, lastSyncedAt: .now)
+        }
+        return response
+    }
+
     func refreshHangarData(
         for session: UserSession,
         from snapshot: HangarSnapshot,

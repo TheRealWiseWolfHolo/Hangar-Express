@@ -3,6 +3,11 @@ import SwiftUI
 import UIKit
 
 struct HangarDashboardView: View {
+    private struct QuerySignature: Equatable {
+        let inventory: InventoryQuerySignature
+        let order: HangarSortOrder
+    }
+
     enum PackageFilter: CaseIterable, Identifiable {
         case all
         case giftable
@@ -54,6 +59,7 @@ struct HangarDashboardView: View {
     @AppStorage(DisplayPreferences.hangarUpgradedHighlightKey) private var highlightsUpgradedHangarRows = DisplayPreferences.hangarUpgradedHighlightEnabledByDefault
     @AppStorage(DisplayPreferences.sharePictureAutoCopiesDebugLogKey) private var autoCopiesSharePictureDebugLog = DisplayPreferences.sharePictureAutoCopiesDebugLogEnabledByDefault
     @AppStorage(DisplayPreferences.hangarBulkSelectionKey) private var enablesBulkSelection = DisplayPreferences.hangarBulkSelectionEnabledByDefault
+    @AppStorage("hangarSortOrder") private var sortOrder: HangarSortOrder = .newestFirst
     @State private var filter: PackageFilter = .all
     @State private var searchText = ""
     @State private var searchFilters: Set<SearchFilter> = []
@@ -69,7 +75,7 @@ struct HangarDashboardView: View {
     @State private var itemTranslationState = HangarItemTranslationViewState()
     @State private var translationService = OnDeviceHangarItemTranslationService.shared
     @State private var inventorySearchIndex: InventorySearchIndex?
-    @State private var queryCache = InventoryQueryCache<InventoryQuerySignature, [GroupedHangarPackage]>()
+    @State private var queryCache = InventoryQueryCache<QuerySignature, [GroupedHangarPackage]>()
     @State private var hangarImagePrefetchTask: Task<Void, Never>?
 
     private static let hangarImagePrefetchLookaheadCount = 10
@@ -241,6 +247,7 @@ struct HangarDashboardView: View {
                     Text("Pledges")
                 }
             }
+            .inventoryPullToRefresh(snapshot.sections.hangar.refreshedAt, appModel: appModel, scope: .hangar)
             .id(appLanguageRawValue)
             .task(
                 id: "\(hangarItemLanguageRawValue)-\(appModel.itemTranslationDictionaryRefreshGeneration)"
@@ -344,6 +351,8 @@ struct HangarDashboardView: View {
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    sortMenu
+
                     Button("Log") {
                         isLogPresented = true
                     }
@@ -359,6 +368,32 @@ struct HangarDashboardView: View {
                 }
             }
         }
+    }
+
+    private var sortMenu: some View {
+        Menu("Sort") {
+            Section("Date") {
+                sortOption("Newest First", .newestFirst)
+                sortOption("Oldest First", .oldestFirst)
+            }
+            Section("Price") {
+                sortOption("Low to High", .lowestPriceFirst)
+                sortOption("High to Low", .highestPriceFirst)
+            }
+        }
+    }
+
+    private func sortOption(_ title: LocalizedStringKey, _ order: HangarSortOrder) -> some View {
+        Button {
+            sortOrder = order
+        } label: {
+            if sortOrder == order {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+        .accessibilityAddTraits(sortOrder == order ? .isSelected : [])
     }
 
     private func hangarImagePrefetchID(for packageGroups: [GroupedHangarPackage]) -> String {
@@ -523,12 +558,14 @@ struct HangarDashboardView: View {
             }
         }
         let signature = InventoryQuerySignature(presentation: presentation?.key, search: index?.key, query: query.value, requiredFlags: flags)
-        return queryCache.result(for: signature) {
+        return queryCache.result(for: QuerySignature(inventory: signature, order: sortOrder)) {
             PerformanceTrace.measure("HangarSearch") {
-                allPackageGroups.filter { group in
+                var groups = allPackageGroups.filter { group in
                     guard (presentation?.packageFlags[group.id] ?? []).isSuperset(of: flags) else { return false }
                     return query.isEmpty || index?.packages[group.id]?.contains(query) == true
                 }
+                groups.sort(by: sortOrder.precedes)
+                return groups
             }
         }
     }

@@ -5,6 +5,35 @@ import Testing
 @MainActor
 struct SnapshotSectionTests {
     private var base: HangarSnapshot { PreviewHangarRepository.sampleSnapshot }
+
+    @Test func inventoryPullSeparatesTimestampFromRefresh() {
+        #expect(InventoryPull(distance: -100).visibility == 0)
+        #expect(InventoryPull(distance: 0).visibility == 0)
+        let light = InventoryPull(distance: 60)
+        #expect(light.visibility == 1 && light.hintVisibility == 0 && !light.ready)
+        let deeper = InventoryPull(distance: 90)
+        #expect(deeper.hintVisibility == 1 && !deeper.ready)
+        #expect(InventoryPull(distance: 110).ready)
+        #expect(!InventoryPull(distance: 109).ready)
+    }
+
+    @Test func inventoryAgeUsesCompletedMinutesHoursAndDays() {
+        let now = Date.now
+        func age(_ seconds: TimeInterval, _ language: String = "en_US") -> String {
+            InventoryPull.age(of: now.addingTimeInterval(-seconds), at: now, locale: Locale(identifier: language))
+        }
+        #expect(age(-60) == AppLocalizer.string("Just now"))
+        #expect(age(59) == AppLocalizer.string("Just now"))
+        #expect(age(60) == "1 minute ago")
+        #expect(age(3599) == "59 minutes ago")
+        #expect(age(3600) == "1 hour ago")
+        #expect(age(86399) == "23 hours ago")
+        #expect(age(86400) == "1 day ago")
+        #expect(age(9 * 86400) == "9 days ago")
+        #expect(age(7200, "zh_CN").replacingOccurrences(of: " ", with: "") == "2小时前")
+        #expect(age(172800, "zh_CN").replacingOccurrences(of: " ", with: "") == "2天前")
+    }
+
     @Test func logRefreshDoesNotMakeInventoryFreshAndNoOpKeepsContentRevision() {
         let original = base
         let next = original.updatingHangarLogs(hangarLogs: original.hangarLogs, lastSyncedAt: original.lastSyncedAt.addingTimeInterval(100))

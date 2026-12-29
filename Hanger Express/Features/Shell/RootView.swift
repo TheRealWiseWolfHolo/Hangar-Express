@@ -12,6 +12,8 @@ struct RootView: View {
                     PlanningLandingView(appModel: appModel)
                 } else {
                     switch appModel.loadState {
+                    case .idle where appModel.startupActivity != nil:
+                        Color(uiColor: .systemBackground)
                     case .idle, .loading:
                         NavigationStack {
                             VStack(spacing: 24) {
@@ -57,13 +59,10 @@ struct RootView: View {
             }
 
             .id(appModel.accountContextGeneration)
-
-            if let startupActivity = appModel.startupActivity {
-                StartupWarmupOverlay(
-                    title: startupActivity.title,
-                    detail: startupActivity.detail
-                )
-            }
+        }
+        .overlay(alignment: .topTrailing) {
+            StartupBanner(appModel: appModel)
+                .allowsHitTesting(false)
         }
         .alert("Refresh Debug Report Copied", isPresented: $didCopyRefreshDebugReport) {
             Button("OK", role: .cancel) {}
@@ -99,83 +98,89 @@ struct RootView: View {
     }
 }
 
-struct StartupWarmupOverlay: View {
-    let title: String
-    let detail: String
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var animatePulse = false
+private struct StartupBanner: View {
+    let appModel: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum Phase: Equatable {
+        case loading
+        case preparingInventory
+        case ready
+
+        var title: String {
+            switch self {
+            case .loading: AppLocalizer.string("Loading")
+            case .preparingInventory: AppLocalizer.string("Preparing inventory...")
+            case .ready: AppLocalizer.string("Ready")
+            }
+        }
+    }
+
+    private var preparingInventory: Bool {
+        appModel.isPreparingInventoryPresentation && appModel.selectedTab != .account
+    }
+
+    private var phase: Phase? {
+        // A full refresh already has its own detailed progress display.
+        guard !appModel.refreshPresentation.isVisible, appModel.transientBanner == nil,
+              appModel.lastRefreshErrorMessage == nil else { return nil }
+        if let activity = appModel.startupActivity {
+            return activity.isComplete && !preparingInventory ? .ready : .loading
+        }
+        return preparingInventory ? .preparingInventory : nil
+    }
 
     var body: some View {
+        let status = phase
+        // Wait for the inventory before starting the success timer.
+        let completedID = appModel.startupActivity.flatMap { $0.isComplete && !preparingInventory ? $0.id : nil }
         ZStack {
-            Color.black.opacity(0.35)
-                .ignoresSafeArea()
-
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.cyan.opacity(0.35),
-                                    Color.blue.opacity(0.15)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 86, height: 86)
-                        .scaleEffect(animatePulse ? 1.04 : 0.94)
-                        .opacity(animatePulse ? 0.95 : 0.6)
-
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .tint(spinnerColor)
-                        .scaleEffect(1.25)
-                }
-
-                VStack(spacing: 8) {
-                    Text(title)
-                        .font(.title3.bold())
-                        .foregroundStyle(titleColor)
-
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(detailColor)
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 26)
-            .frame(maxWidth: 320)
-            .background(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color(.secondarySystemBackground).opacity(0.95))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.08))
-                    )
-            )
-            .shadow(color: .black.opacity(0.25), radius: 28, y: 18)
-        }
-        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                animatePulse = true
+            if let status {
+                pill(status)
+                    .transition(reduceMotion ? .opacity : .offset(y: -12).combined(with: .opacity))
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title). \(detail)")
+        // Leave the navigation controls clear without changing the content's safe area.
+        .padding(.trailing, 16)
+        .padding(.top, 56)
+        .animation(reduceMotion || status == nil ? .easeOut(duration: 0.13) : .spring(duration: 0.26, bounce: 0.12),
+                   value: status)
+        .task(id: completedID) {
+            guard let completedID else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, appModel.startupActivity?.id == completedID else { return }
+            appModel.startupActivity = nil
+        }
     }
 
-    private var titleColor: Color {
-        colorScheme == .dark ? .white : .primary
-    }
-
-    private var detailColor: Color {
-        colorScheme == .dark ? .white.opacity(0.82) : .secondary
-    }
-
-    private var spinnerColor: Color {
-        colorScheme == .dark ? .white : .blue
+    private func pill(_ status: Phase) -> some View {
+        HStack(spacing: 9) {
+            ZStack {
+                if status == .ready {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.mint)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.65).combined(with: .opacity))
+                } else {
+                    ProgressView().controlSize(.small).tint(.cyan)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: 20, height: 20)
+            Text(verbatim: status.title)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .contentTransition(.opacity)
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 13)
+        .background(.regularMaterial, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder((status == .ready ? Color.mint : Color.cyan).opacity(0.32))
+        }
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: status.title))
+        .accessibilityIdentifier(status == .ready ? "startup.ready" : "startup.loading")
     }
 }

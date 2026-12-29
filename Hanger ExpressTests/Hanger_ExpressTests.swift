@@ -2663,6 +2663,52 @@ struct Hanger_ExpressTests {
         #expect(path.targetShipName == "Zeus Mk II MR")
     }
 
+    @Test func ccuShipHistoryKeepsFiveDistinctSelectionsPerAccount() {
+        let first = CCUShipHistory(defaults: resources.defaults, account: "first")
+        let second = CCUShipHistory(defaults: resources.defaults, account: "second")
+        for ship in ["aurora", "cutlass", "zeus", "600itouring", "gladius", "600iexplorer", "zeus"] {
+            first.record(ship)
+        }
+        let reopened = CCUShipHistory(defaults: resources.defaults, account: "first")
+        #expect(reopened.keys == ["zeus", "600iexplorer", "gladius", "600itouring", "cutlass"])
+        #expect(second.keys.isEmpty)
+        second.record("aurora")
+        reopened.clear()
+        #expect(first.keys.isEmpty)
+        #expect(second.keys == ["aurora"])
+        CCUShipHistory.clearAll(in: resources.defaults)
+        #expect(second.keys.isEmpty)
+    }
+
+    @Test func ccuCatalogShowsEach600iOnceAndResolvesModuleUpgrades() throws {
+        let catalog = RSIShipCatalog(ships: [
+            .init(id: 338, name: "600i Exploration Module", msrpUSD: 475,
+                  displayDuplicateOf: "600i Explorer", hiddenInCatalog: true, imageURL: nil),
+            .init(id: 141, name: "600i Explorer", msrpUSD: 475, aliases: ["600i Exploration Module"], imageURL: nil),
+            .init(id: 140, name: "600i Touring", msrpUSD: 435, imageURL: nil),
+            .init(id: 337, name: "600i Touring Module", msrpUSD: 435,
+                  displayDuplicateOf: "600i Touring", imageURL: nil),
+            .init(id: 999, name: "Hidden ship", msrpUSD: 435, hiddenInCatalog: true, imageURL: nil)
+        ])
+        let dictionary = try HangarItemTranslationDictionary(locale: "zh-Hans", version: 1, generatedAt: nil, entries: [
+            .init(source: "600i Touring", translation: "600i 旅行版", kind: "ship", aliases: []),
+            .init(source: "600i Explorer", translation: "600i 探索版", kind: "ship", aliases: [])
+        ])
+        let chinese = HangarItemTranslator(language: .simplifiedChinese, dictionary: dictionary)
+        let ships = CCUUpgradeCatalogShip.makeShips(from: catalog)
+        let results = ships.filter { $0.searchHaystack(using: chinese).contains("600i") }
+        #expect(results.map { $0.displayName(using: chinese) } == ["600i 旅行版", "600i 探索版"])
+        #expect(results.map(\.msrpUSD) == [435, 475])
+        #expect(ships.map(\.numericID) == [140, 141])
+        #expect(ships.filter { $0.searchHaystack(using: .original).contains("touring module") }.map(\.numericID) == [140])
+
+        let index = CCUUpgradeShipIndex(ships: ships)
+        #expect(index.matchShip(named: "600i Exploration Module")?.numericID == 141)
+        #expect(index.matchShip(named: "600i Touring Module")?.numericID == 140)
+        #expect(index.ship(forNumericID: 338)?.numericID == 141)
+        #expect(index.ship(forNumericID: 337)?.numericID == 140)
+    }
+
     @Test func ccuCatalogShipsExcludeNonUpgradeableShips() throws {
         let catalog = makeCCUTestCatalog(
             additionalShips: [
@@ -3618,6 +3664,64 @@ struct Hanger_ExpressTests {
                 for: .simplifiedChinese
             )
         )
+    }
+
+    @Test func pledgeSummaryDecodesEntitiesBeforeSplittingAndExcluding() {
+        let titles = HangarPledgeSummaryParser.supplementalTitles(
+            from: "2 ships and Aegis Eclipse#Pilot&#039;s Helmet;R&amp;D Paint|Hangar",
+            alsoContains: ["Pilot&#X27;s Helmet", "R&amp;D Paint"],
+            excluding: ["Aegis Eclipse", "Pilot's Helmet"]
+        )
+        #expect(titles == ["R&D Paint", "Hangar"])
+    }
+
+    @Test func damagedSummaryDoesNotCreateStrayTranslationKeys() {
+        let fragment = "CC's Conversions Lost Plague 'Biohazard Blue&#0..."
+        let full = "CC's Conversions Lost Plague 'Biohazard Blue' Helmet"
+        let titles = HangarPledgeSummaryParser.supplementalTitles(
+            from: fragment + "#Ir&hellip;#Lifetime Insurance",
+            alsoContains: [full],
+            excluding: []
+        )
+        #expect(!titles.contains("0..."))
+        #expect(titles.contains("Ir…"))
+        let sources = titles.compactMap { RemoteHangarItemTranslationCandidate(source: $0, kind: .item)?.source }
+        #expect(sources == [full, "Lifetime Insurance"])
+    }
+
+    @Test func remoteTranslationRejectsFragmentsAndFallbacksAcrossCatalogKinds() {
+        for source in [
+            "0...", "Ir…", "CC's Conversions Lost Plague 'Biohazard Blue&",
+            "Helmet&#039", "Paint&#8230;", "Paint&hellip;", "2 ships and", "3 vehicles and 1 item",
+            "and 2 items", "1 ship", "  RSI  pledge Entitlement ", "Untitled Buy Back",
+            "Unknown", "Untitled Item", "Untitled Pledge", "Extracted from the RSI pledge summary"
+        ] {
+            for kind in [RemoteHangarItemTranslationKind.item, .ship, .package, .role, .upgrade] {
+                #expect(RemoteHangarItemTranslationCandidate(source: source, kind: kind) == nil)
+            }
+        }
+        for source in ["M60", "UEC", "GCD-Army", "2 Ships Pack", "Research & Development", "Unknown Ship"] {
+            #expect(RemoteHangarItemTranslationCandidate(source: source, kind: .item)?.source == source)
+        }
+    }
+
+    @Test func remoteTranslationDecodesBeforePrivacyChecksAndDictionaryLookup() throws {
+        #expect(RemoteHangarItemTranslationCandidate(source: "private&#64;example.com", kind: .item) == nil)
+        #expect(RemoteHangarItemTranslationCandidate(source: "10% Coupon&#58; SECRET", kind: .item)?.source == "10% Coupon")
+        let snapshot = HangarSnapshot(
+            accountHandle: "test", lastSyncedAt: .now, storeCreditUSD: 0, totalSpendUSD: 0,
+            packages: [], fleet: [], buyback: [
+                BuybackPledge(id: 1, title: "Pilot&#39;s Helmet", recoveredValueUSD: 10,
+                              addedToBuybackAt: .now, notes: "2 ships and")
+            ], hangarLogs: []
+        )
+        let dictionary = try HangarItemTranslationDictionary(
+            locale: "zh-Hans", version: 1, generatedAt: nil,
+            entries: [.init(source: "Pilot's Helmet", translation: "飞行员头盔", kind: "item", aliases: [])]
+        )
+        let classifier = RemoteHangarItemTranslationSuggestionClassifier.self
+        #expect(classifier.candidates(from: snapshot).map(\.source) == ["Pilot's Helmet"])
+        #expect(classifier.candidates(from: snapshot, excluding: dictionary).isEmpty)
     }
 
     @Test func remoteTranslationCandidatesRejectPrivateContentShapes() {
@@ -4753,19 +4857,18 @@ struct Hanger_ExpressTests {
         )
     }
 
-    @Test func hostedShipDetailCatalogDecodesSpviewerBackedLoadoutShape() async throws {
+    @Test func hostedShipDetailCatalogDecodesMatrixLoadoutShape() async throws {
         let data = Data(
             """
             {
               "generatedAt": "2026-04-24T18:47:05.397Z",
               "sourcePageUrl": "https://starcitizen.tools/List_of_pledge_vehicles",
-              "detailSourceUrl": "https://www.spviewer.eu",
+              "detailSourceUrl": "https://robertsspaceindustries.com/en/ship-matrix",
               "shipCount": 1,
               "ships": [
                 {
                   "name": "Gladius",
                   "pageUrl": "https://starcitizen.tools/Gladius",
-                  "spviewerPageUrl": "https://www.spviewer.eu/performance?ship=aegs_gladius",
                   "manufacturer": "Aegis Dynamics",
                   "manufacturerSlug": "aegis-dynamics",
                   "career": "Combat",
@@ -4900,7 +5003,8 @@ struct Hanger_ExpressTests {
         let catalog = try HostedShipDetailCatalogClient.decodeCatalog(from: data)
         let match = try #require(catalog.matchShip(named: "Aegis Gladius"))
 
-        #expect(match.sourceDetailURL == URL(string: "https://www.spviewer.eu/performance?ship=aegs_gladius"))
+        #expect(match.usesRSIShipMatrix)
+        #expect(match.pageURL == URL(string: "https://starcitizen.tools/Gladius"))
         #expect(match.hasSpecificationData)
         #expect(match.weaponsUtilitySections.map(\.title) == ["Weapons"])
         #expect(match.componentSections.map(\.title) == ["Shields"])
@@ -4911,13 +5015,12 @@ struct Hanger_ExpressTests {
         #expect(match.technicalSectionsForDisplay.map(\.title) == ["Hull"])
     }
 
-    @Test func hostedShipDetailCatalogKeepsMetadataForUnavailableSpviewerEntries() async throws {
+    @Test func hostedShipDetailCatalogKeepsMetadataForUnavailableLegacyEntries() async throws {
         let data = Data(
             """
             {
               "generatedAt": "2026-04-24T18:47:05.397Z",
               "sourcePageUrl": "https://starcitizen.tools/List_of_pledge_vehicles",
-              "detailSourceUrl": "https://www.spviewer.eu",
               "shipCount": 1,
               "ships": [
                 {
@@ -4952,7 +5055,7 @@ struct Hanger_ExpressTests {
                     "bySection": [],
                     "bySize": []
                   },
-                  "unavailableReason": "No matching SPViewer vehicle entry"
+                  "unavailableReason": "Legacy collector failed to load this vehicle"
                 }
               ]
             }
@@ -4963,6 +5066,7 @@ struct Hanger_ExpressTests {
         let match = try #require(catalog.matchShip(named: "A.T.L.S."))
 
         #expect(match.isUnavailable)
+        #expect(!match.usesRSIShipMatrix)
         #expect(!match.hasSpecificationData)
         #expect(match.size == "Vehicle")
         #expect(match.maxCrew == 1)
@@ -5203,7 +5307,34 @@ struct Hanger_ExpressTests {
         #expect(fleet.first?.meltValueUSD == 40)
     }
 
-    @Test func fleetProjectorUsesBaseDragonflyFunctionButKeepsStarKittenMSRPUnknown() async throws {
+    @Test func dragonflyEditionsResolveIndependentlyOfOrderInBothCatalogs() throws {
+        let black = #"{"id":"112","name":"Dragonfly Black","msrpUsd":40,"purchasable":true,"role":"Base","pageUrl":"https://starcitizen.tools/Dragonfly","specificationSections":[{"title":"Weapons"}]}"#
+        let kitten = #"{"id":"345","name":"Dragonfly Star Kitten Edition","canonicalName":"Dragonfly Black","msrpLabel":"Not For Sale","purchasable":false,"storeAvailable":true,"storeAvailability":"Available","role":"Reward","pageUrl":"https://starcitizen.tools/Dragonfly_Star_Kitten"}"#
+        let yellow = #"{"id":"113","name":"Dragonfly Yellowjacket","role":"Yellow"}"#
+        for rows in [[black, kitten, yellow], [yellow, kitten, black]] {
+            let data = Data(("{\"ships\":[" + rows.joined(separator: ",") + "]}").utf8)
+            let store = try HostedShipCatalogClient.decodeCatalog(from: data)
+            let details = try HostedShipDetailCatalogClient.decodeCatalog(from: data)
+            for title in ["Dragonfly Star Kitten Edition", "Drake Dragonfly Star Kitten", "Drake Interplanetary Dragonfly Star-Kitten Edition"] {
+                let reward = try #require(store.matchShip(named: title))
+                #expect(reward.id == 345)
+                #expect(reward.msrpUSD == nil)
+                #expect(reward.storeAvailable == false)
+                #expect(reward.storeAvailability == "Unavailable")
+                let detail = try #require(details.matchShip(named: title))
+                #expect(detail.role == "Reward")
+                #expect(detail.pageURL?.lastPathComponent == "Dragonfly_Star_Kitten")
+                #expect(!detail.hasSpecificationData)
+            }
+            #expect(store.matchShip(named: "Dragonfly Black")?.msrpUSD == 40)
+            #expect(store.matchShip(named: "Dragonfly Black")?.storeAvailable == true)
+            #expect(details.matchShip(named: "Dragonfly Black")?.hasSpecificationData == true)
+            #expect(details.matchShip(named: "Dragonfly Yellowjacket")?.role == "Yellow")
+            #expect(store.matchShip(named: "Dragonfly Yellowjacket")?.id == 113)
+        }
+    }
+
+    @Test func fleetProjectorKeepsStarKittenSeparateEvenWhenOnlyBlackIsListed() async throws {
         let catalog = RSIShipCatalog(
             ships: [
                 .init(
@@ -5243,12 +5374,26 @@ struct Hanger_ExpressTests {
 
         let fleet = FleetProjector.project(packages: [package], shipCatalog: catalog)
         let ship = try #require(fleet.first)
-
         #expect(ship.manufacturer == "Drake Interplanetary")
-        #expect(ship.role == "Competition: Racing")
-        #expect(ship.roleCategories == ["Competition", "Racing"])
+        #expect(ship.displayName == "Dragonfly Star Kitten Edition")
         #expect(ship.msrpUSD == nil)
-        #expect(ship.imageURL == URL(string: "https://example.com/dragonfly-black.webp"))
+        #expect(ship.msrpLabel == "Not For Sale")
+        #expect(ship.imageURL == nil)
+        #expect(ship.catalogWarning != nil)
+
+        let reward = RSIShipCatalog.Ship(
+            id: 345, name: ship.displayName, manufacturer: "Drake Interplanetary",
+            msrpUSD: nil, canonicalName: "Dragonfly Black", type: "Ground", focus: "Racing",
+            imageURL: URL(string: "https://example.com/star-kitten.webp")
+        )
+        let complete = RSIShipCatalog(ships: catalog.ships + [reward])
+        let matched = try #require(FleetProjector.project(packages: [package], shipCatalog: complete).first)
+        #expect(matched.role == "Ground: Racing")
+        #expect(matched.roleCategories == ["Ground", "Racing"])
+        #expect(matched.imageURL == reward.imageURL)
+        #expect(matched.msrpUSD == nil)
+        #expect(matched.msrpLabel == "Not For Sale")
+        #expect(matched.catalogWarning == nil)
     }
 
     @Test func fleetProjectorDropsUnmatchedItemsWithoutInsurance() async throws {
@@ -5816,13 +5961,16 @@ struct Hanger_ExpressTests {
             lastSyncedAt: Date(timeIntervalSince1970: 906)
         )
 
+        let repository = FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+        let response = repository.holdHangarRefresh(removing: [meltedPackage.id])
+        defer { Task { await response.open() } }
         let appModel = AppModel(
             environment: makeTestAppEnvironment(
                 sessionStore: FakeSessionStore(
                     storedSnapshot: StoredSessionsSnapshot(activeSession: session, savedSessions: [session])
                 ),
                 snapshotStore: FakeSnapshotStore(snapshot: cachedSnapshot),
-                hangarRepository: FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+                hangarRepository: repository
             )
         )
         appModel.session = session
@@ -5832,7 +5980,6 @@ struct Hanger_ExpressTests {
         let packageGroup = try #require([meltedPackage].groupedForInventoryDisplay.first)
 
         try await appModel.melt(packageGroup: packageGroup, quantity: 1)
-        await Task.yield()
 
         let updatedSnapshot = try #require(appModel.snapshot)
         #expect(updatedSnapshot.packages.map(\.id) == [survivingPackage.id])
@@ -5841,7 +5988,9 @@ struct Hanger_ExpressTests {
         #expect(appModel.refreshProgress == nil)
         #expect(!appModel.isRefreshing)
 
-        await appModel.refresh(scope: .hangar)
+        await response.open()
+        await appModel.waitForAccountOperationJobs()
+        #expect(repository.invocationLog().contains("hangar-partial"))
     }
 
     @Test func bulkMeltRemovesAllSelectedPledgesAndSubmitsAllIDs() async throws {
@@ -5872,6 +6021,8 @@ struct Hanger_ExpressTests {
             lastSyncedAt: Date(timeIntervalSince1970: 908)
         )
         let repository = FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+        let response = repository.holdHangarRefresh(removing: [firstPackage.id, secondPackage.id])
+        defer { Task { await response.open() } }
         let appModel = AppModel(
             environment: makeTestAppEnvironment(
                 sessionStore: FakeSessionStore(
@@ -5888,11 +6039,14 @@ struct Hanger_ExpressTests {
         let packageGroups = [firstPackage, secondPackage].groupedForInventoryDisplay
 
         try await appModel.melt(packageGroups: packageGroups)
-        await Task.yield()
 
         let updatedSnapshot = try #require(appModel.snapshot)
         #expect(updatedSnapshot.packages.isEmpty)
         #expect(await repository.meltRequests() == [[firstPackage.id, secondPackage.id]])
+
+        await response.open()
+        await appModel.waitForAccountOperationJobs()
+        #expect(repository.invocationLog().contains("hangar-partial"))
     }
 
     @Test func bulkGiftRejectsSelectionWhenAnySelectedPledgeCannotBeGifted() async throws {
@@ -6215,13 +6369,16 @@ struct Hanger_ExpressTests {
             lastSyncedAt: Date(timeIntervalSince1970: 908)
         )
 
+        let repository = FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+        let response = repository.holdHangarRefresh(removing: [upgradePackage.id])
+        defer { Task { await response.open() } }
         let appModel = AppModel(
             environment: makeTestAppEnvironment(
                 sessionStore: FakeSessionStore(
                     storedSnapshot: StoredSessionsSnapshot(activeSession: session, savedSessions: [session])
                 ),
                 snapshotStore: FakeSnapshotStore(snapshot: cachedSnapshot),
-                hangarRepository: FakeHangarRepository(hangarSnapshot: cachedSnapshot)
+                hangarRepository: repository
             )
         )
         appModel.session = session
@@ -6238,7 +6395,6 @@ struct Hanger_ExpressTests {
         )
 
         try await appModel.applyUpgrade(packageGroup: packageGroup, target: target)
-        await Task.yield()
 
         let updatedSnapshot = try #require(appModel.snapshot)
         #expect(updatedSnapshot.packages.map(\.id) == [targetPackage.id])
@@ -6247,7 +6403,153 @@ struct Hanger_ExpressTests {
         #expect(appModel.refreshProgress == nil)
         #expect(!appModel.isRefreshing)
 
-        await appModel.refresh(scope: .hangar)
+        await response.open()
+        await appModel.waitForAccountOperationJobs()
+        #expect(repository.invocationLog().contains("hangar-partial"))
+    }
+
+    @Test(arguments: [false, true])
+    func updateRefreshWarnsOnlyWhileRefreshingAndRunsOnce(fails: Bool) async throws {
+        let session = makeUserSession(handle: "pilot", email: "pilot@example.invalid",
+                                      loginIdentifier: "pilot@example.invalid", password: "fixture", createdAt: .now,
+                                      cookies: [makeSessionCookie(name: "Rsi-Token", value: "fixture")])
+        let cached = PreviewHangarRepository.sampleSnapshot
+        let repository = FakeHangarRepository()
+        let environment = makeTestAppEnvironment(
+            sessionStore: FakeSessionStore(storedSnapshot: .init(activeSession: session, savedSessions: [session])),
+            snapshotStore: FakeSnapshotStore(snapshot: cached), hangarRepository: repository
+        )
+        resources.defaults.set("1.0.0 (1)", forKey: "app.lastLaunchedVersion")
+        resources.defaults.set(HangarItemTranslationMissMode.onDevice.rawValue, forKey: HangarItemTranslationMissMode.storageKey)
+        let model = AppModel(environment: environment)
+        repository.fetchOverride = { [weak model] _, _ in
+            let model = try #require(model)
+            #expect(model.snapshot == cached)
+            #expect(model.isRefreshing(.full))
+            #expect(model.refreshPresentation.indicatorStyle == .updateWarning)
+            #expect(model.refreshPresentation.isVisible)
+            if fails { throw URLError(.notConnectedToInternet) }
+            return cached
+        }
+        await model.bootstrap()
+        #expect(repository.invocationLog() == ["full"])
+        #expect(!model.isRefreshing)
+        #expect(!model.refreshPresentation.isVisible)
+        #expect(model.refreshPresentation.indicatorStyle == .standardCard)
+        #expect((model.lastRefreshErrorMessage != nil) == fails)
+        #expect(model.snapshot?.packages == cached.packages)
+        #expect(model.itemTranslationMethodPrompt == nil)
+
+        // Regular auto-refresh is disabled in this fixture.
+        let nextLaunch = AppModel(environment: environment)
+        await nextLaunch.bootstrap()
+        #expect(repository.invocationLog() == ["full"])
+        #expect(!nextLaunch.refreshPresentation.isVisible)
+    }
+
+    @Test func cancelledUpdateRefreshClearsTheWarning() async throws {
+        let session = UserSession.preview
+        let started = TestGate()
+        let response = TestGate()
+        let repository = FakeHangarRepository()
+        repository.fetchOverride = { _, _ in
+            await started.open()
+            try await response.wait()
+            return PreviewHangarRepository.sampleSnapshot
+        }
+        resources.defaults.set("1.0.0 (1)", forKey: "app.lastLaunchedVersion")
+        let model = AppModel(environment: makeTestAppEnvironment(
+            sessionStore: FakeSessionStore(storedSnapshot: .init(activeSession: session, savedSessions: [session])),
+            snapshotStore: FakeSnapshotStore(snapshot: PreviewHangarRepository.sampleSnapshot),
+            hangarRepository: repository
+        ))
+        let task = Task { await model.bootstrap() }
+        defer { task.cancel(); Task { await response.open() } }
+        try await started.wait()
+        #expect(model.refreshPresentation.indicatorStyle == .updateWarning)
+        task.cancel()
+        await task.value
+        #expect(!model.refreshPresentation.isVisible)
+        #expect(model.startupActivity == nil)
+    }
+
+    @Test func startupSuccessBelongsToTheCurrentRestoredSession() async throws {
+        let session = UserSession.preview
+        let model = AppModel(environment: makeTestAppEnvironment(
+            sessionStore: FakeSessionStore(storedSnapshot: .init(activeSession: session, savedSessions: [session])),
+            snapshotStore: FakeSnapshotStore(snapshot: PreviewHangarRepository.sampleSnapshot),
+            hangarRepository: FakeHangarRepository(snapshot: PreviewHangarRepository.sampleSnapshot)
+        ))
+        await model.bootstrap()
+        let launch = try #require(model.startupActivity)
+        #expect(launch.isComplete)
+        #expect(model.snapshot != nil)
+
+        let resume = AppModel.StartupActivity(kind: .resume)
+        model.startupActivity = resume
+        model.finishStartup(launch)
+        #expect(model.startupActivity == resume)
+        model.lastRefreshErrorMessage = "Offline"
+        model.finishStartup(resume)
+        #expect(model.startupActivity == nil)
+    }
+
+    @Test func activationOnlyRestoresAgainAfterBackgrounding() async throws {
+        let session = UserSession.preview
+        let model = AppModel(environment: makeTestAppEnvironment(
+            sessionStore: FakeSessionStore(storedSnapshot: .init(activeSession: session, savedSessions: [session])),
+            snapshotStore: FakeSnapshotStore(snapshot: PreviewHangarRepository.sampleSnapshot),
+            hangarRepository: FakeHangarRepository(snapshot: PreviewHangarRepository.sampleSnapshot)
+        ))
+        await model.bootstrap()
+        let launch = try #require(model.startupActivity)
+        #expect(launch.kind == .launch)
+        await model.handleAppDidBecomeActive()
+        #expect(model.startupActivity == launch)
+
+        model.startupActivity = nil
+        model.handleAppDidLeaveActiveState(enteredBackground: false)
+        await model.handleAppDidBecomeActive()
+        #expect(model.startupActivity == nil)
+
+        model.handleAppDidLeaveActiveState(enteredBackground: true)
+        model.handleAppDidLeaveActiveState(enteredBackground: false)
+        await model.handleAppDidBecomeActive()
+        let resume = try #require(model.startupActivity)
+        #expect(resume.kind == .resume && resume.isComplete)
+        await model.handleAppDidBecomeActive()
+        #expect(model.startupActivity == resume)
+    }
+
+    @Test func loadingErrorsDistinguishLaunchFromResume() async throws {
+        let session = UserSession.preview
+        let repository = FakeHangarRepository(error: AuthenticationError.unavailable("Offline"))
+        let model = AppModel(environment: makeTestAppEnvironment(
+            sessionStore: FakeSessionStore(storedSnapshot: .init(activeSession: session, savedSessions: [session])),
+            snapshotStore: FakeSnapshotStore(snapshot: nil), hangarRepository: repository
+        ))
+        await model.bootstrap()
+        let launch = try #require(model.lastRefreshErrorMessage)
+        #expect(launch.hasPrefix("Error while opening the app\n"))
+        #expect(launch.contains("Offline"))
+        #expect(model.startupActivity == nil)
+
+        model.handleAppDidLeaveActiveState(enteredBackground: true)
+        await model.handleAppDidBecomeActive()
+        let resume = try #require(model.lastRefreshErrorMessage)
+        #expect(resume.hasPrefix("Error while resuming the app\n"))
+        #expect(resume.contains("Offline"))
+        #expect(model.startupActivity == nil)
+    }
+
+    @Test func startupDoesNotReportSuccessWithoutAnAccount() async {
+        let model = AppModel(environment: makeTestAppEnvironment(
+            sessionStore: FakeSessionStore(storedSnapshot: .empty),
+            snapshotStore: FakeSnapshotStore(snapshot: nil),
+            hangarRepository: FakeHangarRepository(snapshot: PreviewHangarRepository.sampleSnapshot)
+        ))
+        await model.bootstrap()
+        #expect(model.startupActivity == nil)
     }
 
     @Test func refreshFailureKeepsCachedSnapshotVisibleWhenRefreshFails() async throws {

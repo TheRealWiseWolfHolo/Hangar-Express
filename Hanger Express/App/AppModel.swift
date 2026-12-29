@@ -259,43 +259,6 @@ final class AppModel {
         let message: String
     }
 
-    struct VersionRefreshPrompt: Identifiable {
-        let id = UUID()
-        let previousVersion: String
-        let currentVersion: String
-        let updateNoteKeys: [String]
-
-        init(
-            previousVersion: String,
-            currentVersion: String,
-            updateNoteKeys: [String] = []
-        ) {
-            self.previousVersion = previousVersion
-            self.currentVersion = currentVersion
-            self.updateNoteKeys = updateNoteKeys
-        }
-
-        var title: String {
-            AppLocalizer.string("App Updated")
-        }
-
-        var message: String {
-            AppLocalizer.format(
-                "Hangar Express was updated from %@ to %@. Run a full refresh so your cached hangar, fleet, buy-back, and log data stay in sync with this build.",
-                previousVersion,
-                currentVersion
-            )
-        }
-
-        var updateNotesTitle: String {
-            AppLocalizer.string("What's New")
-        }
-
-        var updateNotes: [String] {
-            updateNoteKeys.map(AppLocalizer.string)
-        }
-    }
-
     struct ItemTranslationMethodPrompt: Identifiable {
         enum Reason: Equatable {
             case languageSelection
@@ -576,9 +539,11 @@ final class AppModel {
     }
 
     struct StartupActivity: Identifiable, Equatable {
+        enum Kind { case launch, resume }
+
         let id = UUID()
-        let title: String
-        let detail: String
+        let kind: Kind
+        var isComplete = false
     }
 
     struct ConcurrentRefreshEntry: Identifiable, Hashable {
@@ -678,6 +643,7 @@ final class AppModel {
     enum RefreshIndicatorStyle {
         case standardCard
         case compactTopLeading
+        case updateWarning
     }
 
     @Observable
@@ -687,7 +653,7 @@ final class AppModel {
         var indicatorStyle: RefreshIndicatorStyle = .standardCard
 
         var isVisible: Bool {
-            progress != nil || !concurrentEntries.isEmpty
+            indicatorStyle == .updateWarning || progress != nil || !concurrentEntries.isEmpty
         }
     }
 
@@ -768,7 +734,6 @@ final class AppModel {
     var accountImageReloadToken = UUID()
     var authenticationFlowID = UUID()
     var reauthenticationPrompt: ReauthenticationPrompt?
-    var versionRefreshPrompt: VersionRefreshPrompt?
     var isShowingTranslationModelDownloads = false
     var itemTranslationMethodPrompt: ItemTranslationMethodPrompt?
     var itemTranslationPreprocessPrompt: ItemTranslationPreprocessPrompt?
@@ -780,7 +745,6 @@ final class AppModel {
         didSet { if oldValue != hangarLogRefreshPreviewLogs { hangarLogPreviewEpoch &+= 1 } }
     }
     var previewsTranslationLoadingBar = false
-    private var startupActivityID: UUID?
     var startupActivity: StartupActivity?
     var transientBanner: TransientBanner?
 
@@ -807,6 +771,7 @@ final class AppModel {
     private let shipCatalogStore: HostedShipCatalogStore
     private let shipDetailCatalogStore: HostedShipDetailCatalogStore
     private var hasBootstrapped = false
+    @ObservationIgnored private var needsResume = false
     private var pendingAuthenticationDraft: AuthenticationDraft?
     private var reconciliationOwner: AccountOperationOwner?
     private var silentHangarActionReconciliationTask: Task<Void, Never>?
@@ -853,6 +818,15 @@ final class AppModel {
     private static let itemTranslationPreloadMaximumLogEntries = 80
     private static let itemTranslationPendingPreloadLanguageDefaultsKey = "hangar.itemTranslation.pendingPreloadLanguage"
     private static let versionUpdateNoteKeysByShortVersion: [String: [String]] = [
+        "1.1.4": [
+            "Sort your Hangar by date or price.",
+            "Pull down to see the last refresh time. Pull farther and release to refresh.",
+            "Pull down on Account for a full refresh.",
+            "The CCU calculator remembers your last five ship selections.",
+            "Searching for 600i now shows each variant once.",
+            "Event calendars load faster. Open past events to see the gifts you claimed.",
+            "Keep browsing while your inventory refreshes after an app update."
+        ],
         "1.1.3": [
             "Go to Account → Tools → Event Rewards to claim Luminalia 2956 gifts. Pick a day or use Claim All to collect every available gift.",
             "Review the browser automation risks on first use. Confirm your RSI account and selected days before each claim.",
@@ -1147,31 +1121,52 @@ final class AppModel {
         }
 
         hasBootstrapped = true
-        let activityID = UUID()
-        startupActivityID = activityID
-        startupActivity = StartupActivity(
-            title: AppLocalizer.string("Starting Hangar Express"),
-            detail: AppLocalizer.string("Restoring your saved RSI session and local cache.")
-        )
+        let activity = StartupActivity(kind: .launch)
+        startupActivity = activity
         authDiagnostics.record(
             stage: "app.bootstrap",
             summary: "Bootstrapping the app and restoring saved RSI sessions."
         )
         let generation = accountOperations.generation
-        defer { if startupActivityID == activityID { startupActivity = nil; startupActivityID = nil } }
+        defer { finishStartup(activity) }
         do {
             let stored = try await sessionStore.loadSnapshot()
             guard generation == accountOperations.generation else { return }
             applyStoredSessions(stored, resetContent: true)
+            // Restoring the initial account invalidates old account work, including its banner.
+            startupActivity = activity
         } catch {
             guard generation == accountOperations.generation else { return }
             hasBootstrapped = false
             presentSessionStorageError(error)
             return
         }
-        detectAppUpdateIfNeeded()
+        let afterUpdate = detectAppUpdateIfNeeded()
         scheduleSilentItemTranslationDictionaryRefreshIfNeeded()
-        await reconcileLaunchState()
+        await reconcileLaunchState(afterUpdate: afterUpdate)
+        if let prompt = pendingUpgradeItemTranslationMethodPrompt {
+            pendingUpgradeItemTranslationMethodPrompt = nil
+            itemTranslationMethodPrompt = prompt
+        }
+    }
+
+    private func startupErrorMessage(_ message: String) -> String {
+        guard let activity = startupActivity, !activity.isComplete else { return message }
+        let context = activity.kind == .launch
+            ? AppLocalizer.string("Error while opening the app")
+            : AppLocalizer.string("Error while resuming the app")
+        return context + "\n" + message
+    }
+
+    func finishStartup(_ activity: StartupActivity) {
+        guard startupActivity?.id == activity.id else { return }
+        guard !Task.isCancelled, session != nil, snapshot != nil, !isRefreshing,
+              lastRefreshErrorMessage == nil, sessionStorageErrorMessage == nil,
+              snapshotStorageErrorMessage == nil, reauthenticationPrompt == nil else {
+            startupActivity = nil
+            return
+        }
+        startupActivity?.isComplete = true
     }
 
     func enablePreviewSession() async {
@@ -1226,6 +1221,8 @@ final class AppModel {
         guard await changeStoredSessions(resetContent: true, operation: { try await self.sessionStore.clear() }) else { return }
         reauthenticationPrompt = nil
         pendingAuthenticationDraft = nil
+        rewardHistory.clear()
+        CCUShipHistory.clearAll(in: userDefaults)
         authenticationFlowID = UUID()
         selectedTab = .hangar
     }
@@ -1302,6 +1299,8 @@ final class AppModel {
         )
         guard await changeStoredSessions(resetContent: wasActiveSession, operation: { try await self.sessionStore.deleteSession(id: id) }) else { return }
         if let removedSession {
+            rewardHistory.remove(account: removedSession.accountKey)
+            ccuShipHistory(for: removedSession).clear()
             do { try await snapshotPersistence.delete(for: removedSession) }
             catch { snapshotStorageErrorMessage = AppLocalizer.errorDescription(error) }
         }
@@ -1354,7 +1353,8 @@ final class AppModel {
         await switchAccount(to: id)
     }
 
-    func refresh(scope: RefreshScope = .full, affectedPledgeIDs: [Int]? = nil) async {
+    func refresh(scope: RefreshScope = .full, affectedPledgeIDs: [Int]? = nil,
+                 indicatorStyle: RefreshIndicatorStyle = .standardCard) async {
         guard session != nil, refreshOperationID == nil else { return }
         let reservation = UUID()
         let generation = accountOperations.generation
@@ -1385,14 +1385,15 @@ final class AppModel {
                         self.refreshOperationID = nil
                     }
                 }
-                await self.performRefresh(scope: scope, affectedPledgeIDs: affectedPledgeIDs)
+                await self.performRefresh(scope: scope, affectedPledgeIDs: affectedPledgeIDs, indicatorStyle: indicatorStyle)
             }
         } catch { /* Cancelled/obsolete reads never surface account errors. */ }
     }
 
     private func performRefresh(
-        scope: RefreshScope = .full,
-        affectedPledgeIDs: [Int]? = nil
+        scope: RefreshScope,
+        affectedPledgeIDs: [Int]?,
+        indicatorStyle: RefreshIndicatorStyle
     ) async {
         cancelSilentHangarActionReconciliation()
 
@@ -1439,7 +1440,7 @@ final class AppModel {
 
         activeRefreshScope = resolvedScope
         prepareRefreshPresentationForNewRefresh()
-        refreshIndicatorStyle = .standardCard
+        refreshIndicatorStyle = indicatorStyle
         concurrentRefreshEntries = initialConcurrentRefreshEntries(for: session, scope: resolvedScope)
         refreshProgress = concurrentRefreshEntries.isEmpty ? initialProgress(for: session, scope: resolvedScope) : nil
         beginRefreshDiagnostics(for: resolvedScope, session: session)
@@ -1489,10 +1490,15 @@ final class AppModel {
                 diagnosticsLevel: currentFailures.isEmpty ? .info : .warning
             )
             if !currentFailures.isEmpty {
-                lastRefreshErrorMessage = AppLocalizer.format("Some sections could not refresh: %@. Previously saved data is shown where available.", failedSectionNames)
+                lastRefreshErrorMessage = startupErrorMessage(
+                    AppLocalizer.format("Some sections could not refresh: %@. Previously saved data is shown where available.", failedSectionNames)
+                )
                 lastRefreshErrorScope = resolvedScope
                 if currentFailures.contains(where: { snapshot.sections[$0].requiresAuthentication }) {
-                    reauthenticationPrompt = ReauthenticationPrompt(title: AppLocalizer.string("Sign In Again"), message: AppLocalizer.string("Your saved RSI session expired. Sign in again to continue refreshing live data."))
+                    reauthenticationPrompt = ReauthenticationPrompt(
+                        title: AppLocalizer.string("Sign In Again"),
+                        message: startupErrorMessage(AppLocalizer.string("Your saved RSI session expired. Sign in again to continue refreshing live data."))
+                    )
                 }
             }
             requestItemTranslationPreload(for: snapshot, promptsWhenCacheIsMissing: true)
@@ -1520,11 +1526,11 @@ final class AppModel {
                 return
             }
 
-            let message = AppLocalizer.format(
+            let message = startupErrorMessage(AppLocalizer.format(
                 "Unable to refresh %@. %@",
                 resolvedScope.errorSubject,
                 AppLocalizer.errorDescription(error)
-            )
+            ))
             let partialHangarLogSnapshot = resolvedScope == .hangarLog
                 ? partialHangarLogRefreshSnapshot(fallbackSnapshot: existingSnapshot)
                 : nil
@@ -1600,6 +1606,7 @@ final class AppModel {
         completedRefreshPresentationDismissalTask?.cancel()
         completedRefreshPresentationDismissalTask = nil
         suppressesRefreshProgressUntilNextRefresh = true
+        refreshIndicatorStyle = .standardCard
         refreshProgress = nil
         concurrentRefreshEntries = []
         activeRefreshScope = nil
@@ -1641,6 +1648,8 @@ final class AppModel {
     }
 
     private func clearSnapshotStorage() async {
+        rewardHistory.clear()
+        CCUShipHistory.clearAll(in: userDefaults)
         do { try await snapshotPersistence.clear() }
         catch { snapshotStorageErrorMessage = AppLocalizer.errorDescription(error) }
     }
@@ -2240,12 +2249,11 @@ final class AppModel {
         reauthenticationPrompt = nil
     }
 
-    func dismissVersionRefreshPrompt() {
-        versionRefreshPrompt = nil
-        presentPendingUpgradeItemTranslationMethodPrompt()
-    }
-
     func handleAppDidBecomeActive() async {
+        // Consume the background transition before suspending. The initial activation
+        // and temporary interruptions must not start a second session restore.
+        let shouldResume = needsResume && hasBootstrapped && startupActivity?.isComplete != false
+        needsResume = false
         scheduleSilentItemTranslationDictionaryRefreshIfNeeded()
         await subscriptionStore.refreshPurchasedProducts()
 
@@ -2254,17 +2262,15 @@ final class AppModel {
             return
         }
 
-        let activityID = UUID()
-        startupActivityID = activityID
-        startupActivity = StartupActivity(
-            title: AppLocalizer.string("Waking Up"),
-            detail: AppLocalizer.string("Checking your saved RSI session and cached hangar data.")
-        )
-        defer { if startupActivityID == activityID { startupActivity = nil; startupActivityID = nil } }
+        guard shouldResume, startupActivity?.isComplete != false else { return }
+        let activity = StartupActivity(kind: .resume)
+        startupActivity = activity
+        defer { finishStartup(activity) }
         await reconcileLaunchState()
     }
 
-    func handleAppDidLeaveActiveState() {
+    func handleAppDidLeaveActiveState(enteredBackground: Bool) {
+        if enteredBackground { needsResume = true }
         lastSilentItemTranslationDictionaryRefreshStartedAt = nil
         silentItemTranslationDictionaryRefreshTask?.cancel()
         silentItemTranslationDictionaryRefreshTask = nil
@@ -3602,9 +3608,10 @@ final class AppModel {
         lastRefreshErrorMessage = nil
         lastRefreshErrorScope = nil
 
-        let notice = liveError == .sessionExpired
+        let notice = startupErrorMessage(liveError == .sessionExpired
             ? AppLocalizer.string("Your saved RSI session expired. Sign in again to continue refreshing live data.")
             : AppLocalizer.string("This saved RSI account no longer has a usable session. Sign in again to continue refreshing live data.")
+        )
 
         if let existingSnapshot {
             loadState = .loaded(existingSnapshot)
@@ -3656,7 +3663,7 @@ final class AppModel {
         do { cachedSnapshot = try await snapshotPersistence.load(for: session) }
         catch {
             if generation == accountOperations.generation, self.session?.id == session.id {
-                snapshotStorageErrorMessage = AppLocalizer.errorDescription(error)
+                snapshotStorageErrorMessage = startupErrorMessage(AppLocalizer.errorDescription(error))
             }
             return false
         }
@@ -3677,7 +3684,7 @@ final class AppModel {
         return true
     }
 
-    private func reconcileLaunchState() async {
+    private func reconcileLaunchState(afterUpdate: Bool = false) async {
         guard let session else {
             authDiagnostics.record(
                 stage: "auth.launch-state",
@@ -3696,7 +3703,7 @@ final class AppModel {
             )
             await transitionToAuthentication(
                 using: session,
-                notice: AppLocalizer.string("Your saved RSI session is no longer available. Sign in again to continue.")
+                notice: startupErrorMessage(AppLocalizer.string("Your saved RSI session is no longer available. Sign in again to continue."))
             )
             return
         }
@@ -3706,16 +3713,15 @@ final class AppModel {
         guard generation == accountOperations.generation, self.session?.id == session.id else { return }
 
         if restoredSnapshot {
+            // An update replaces the old manual full refresh once, independently of the periodic interval.
+            let refreshNeeded = afterUpdate || shouldAutoRefreshAfterResume
             authDiagnostics.record(
                 stage: "auth.launch-state",
                 summary: "Restored the cached snapshot for the active RSI account.",
-                detail: "displayName=\(session.displayName), shouldAutoRefresh=\(shouldAutoRefreshAfterResume)"
+                detail: "displayName=\(session.displayName), shouldAutoRefresh=\(refreshNeeded)"
             )
-            guard shouldAutoRefreshAfterResume else {
-                return
-            }
-
-            await refresh(scope: .full)
+            guard refreshNeeded else { return }
+            await refresh(scope: .full, indicatorStyle: afterUpdate ? .updateWarning : .standardCard)
             return
         }
 
@@ -3728,9 +3734,7 @@ final class AppModel {
     }
 
     private var shouldAutoRefreshAfterResume: Bool {
-        guard session != nil,
-              !isRefreshing,
-              versionRefreshPrompt == nil else {
+        guard session != nil, !isRefreshing else {
             return false
         }
 
@@ -4141,7 +4145,7 @@ final class AppModel {
 
     private func presentSessionStorageError(_ error: Error) {
         guard currentAccountOperationIsValid else { return }
-        sessionStorageErrorMessage = AppLocalizer.errorDescription(error)
+        sessionStorageErrorMessage = startupErrorMessage(AppLocalizer.errorDescription(error))
         var detail: String?
         if case let SessionStoreError.security(operation, status) = error {
             detail = "operation=\(operation.rawValue), status=\(status)"
@@ -4241,10 +4245,8 @@ final class AppModel {
         }
     }
 
-    private func detectAppUpdateIfNeeded() {
-        guard let currentVersion = currentAppVersionIdentifier() else {
-            return
-        }
+    private func detectAppUpdateIfNeeded() -> Bool {
+        guard let currentVersion = currentAppVersionIdentifier() else { return false }
 
         let previousVersion = userDefaults.string(forKey: Self.lastLaunchedVersionDefaultsKey)
         userDefaults.set(currentVersion, forKey: Self.lastLaunchedVersionDefaultsKey)
@@ -4254,10 +4256,10 @@ final class AppModel {
                 currentVersion,
                 forKey: Self.itemTranslationMethodAcknowledgedVersionDefaultsKey
             )
-            return
+            return false
         }
 
-        let shouldPresentVersionRefresh = previousVersion != currentVersion && session != nil
+        let refreshAfterUpdate = previousVersion != currentVersion && session != nil
         let acknowledgedMethodVersion = userDefaults.string(
             forKey: Self.itemTranslationMethodAcknowledgedVersionDefaultsKey
         )
@@ -4274,22 +4276,14 @@ final class AppModel {
                 currentMode: currentHangarItemTranslationMissMode,
                 reason: .appUpdate
             )
-            if shouldPresentVersionRefresh {
+            if refreshAfterUpdate {
                 pendingUpgradeItemTranslationMethodPrompt = prompt
             } else {
                 itemTranslationMethodPrompt = prompt
             }
         }
 
-        guard shouldPresentVersionRefresh else {
-            return
-        }
-
-        versionRefreshPrompt = VersionRefreshPrompt(
-            previousVersion: previousVersion,
-            currentVersion: currentVersion,
-            updateNoteKeys: updateNoteKeys(for: currentVersion)
-        )
+        return refreshAfterUpdate
     }
 
     private func scheduleSilentItemTranslationDictionaryRefreshIfNeeded(
@@ -4363,27 +4357,11 @@ final class AppModel {
         itemTranslationDictionaryRefreshGeneration &+= 1
     }
 
-    private func presentPendingUpgradeItemTranslationMethodPrompt() {
-        guard let prompt = pendingUpgradeItemTranslationMethodPrompt else {
-            return
+    var currentVersionUpdateNotes: [String] {
+        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+            return []
         }
-
-        pendingUpgradeItemTranslationMethodPrompt = nil
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard self?.versionRefreshPrompt == nil else {
-                return
-            }
-            self?.itemTranslationMethodPrompt = prompt
-        }
-    }
-
-    private func updateNoteKeys(for versionIdentifier: String) -> [String] {
-        let shortVersion = versionIdentifier
-            .split(separator: " ", maxSplits: 1)
-            .first
-            .map(String.init) ?? versionIdentifier
-        return Self.versionUpdateNoteKeysByShortVersion[shortVersion] ?? []
+        return (Self.versionUpdateNoteKeysByShortVersion[version] ?? []).map(AppLocalizer.string)
     }
 
     private func meltAuthorizationReason(for packageGroup: GroupedHangarPackage, quantity: Int) -> String {
@@ -4904,6 +4882,7 @@ extension AppModel {
     }
 
     private func invalidateAccountWork() {
+        pendingUpgradeItemTranslationMethodPrompt = nil
         pendingRewardRefresh = nil
         accountOperations.invalidate()
         refreshOperationID = nil
@@ -4916,7 +4895,7 @@ extension AppModel {
         itemTranslationPreprocessPrompt = nil
         clearRefreshPresentation()
         transientBanner = nil
-        startupActivityID = nil; startupActivity = nil
+        startupActivity = nil
         sessionStorageErrorMessage = nil
         snapshotStorageErrorMessage = nil
         inventoryPresentationTask?.cancel()
@@ -4934,6 +4913,12 @@ extension AppModel {
 }
 
 extension AppModel {
+    func ccuShipHistory(for session: UserSession) -> CCUShipHistory {
+        CCUShipHistory(defaults: userDefaults, account: session.accountKey)
+    }
+
+    var rewardHistory: RewardHistory { RewardHistory(defaults: userDefaults) }
+
     func acceptedEventRewardsNotice(for session: UserSession) -> Bool {
         userDefaults.bool(forKey: EventRewardsNotice.key(for: session.accountKey))
     }
@@ -4952,12 +4937,12 @@ extension AppModel {
         await refresh(scope: .hangar)
     }
 
-    func recentEventRewards(for account: UserSession) async throws -> [HangarPackage] {
+    func recentEventRewards(for account: UserSession, event: RewardEvent) async throws -> [HangarPackage] {
         guard let session, session.id == account.id, session.accountKey == account.accountKey,
               !session.isReadOnly, session.authMode != .developerPreview,
               acceptedEventRewardsNotice(for: session) else { throw AccountOperationError.obsolete }
         return try await withOwnedAccountOperation(mutation: false) {
-            let packages = try await self.hangarRepository.recentEventRewards(for: session)
+            let packages = try await self.hangarRepository.recentEventRewards(for: session, event: event)
             try self.requireCurrentAccountOperation()
             return packages
         }
@@ -4972,9 +4957,10 @@ extension AppModel {
               generation == accountContextGeneration, snapshot != nil else { throw AccountOperationError.obsolete }
         guard !account.isReadOnly, account.authMode != .developerPreview else { throw RewardError.session }
         guard acceptedEventRewardsNotice(for: account) else { throw RewardError.consent }
+        guard calendar.event.isActive(at: .now) else { throw RewardError.inactive }
         try await withOwnedAccountOperation(mutation: true) {
             guard let owner = AccountOperationContext.owner else { throw AccountOperationError.obsolete }
-            try await RewardBatch.run(days: days, canContinue: {
+            try await RewardBatch.run(days: days, event: calendar.event, canContinue: {
                 canContinue() && self.accountContextGeneration == generation &&
                 self.session?.id == account.id && self.session?.isReadOnly == false &&
                 self.currentAccountOperationIsValid
@@ -4984,6 +4970,7 @@ extension AppModel {
                 let confirmed = try await calendar.redeem(day)
                 try self.requireCurrentAccountOperation()
                 self.accountOperations.receivedResponse(owner, session: account)
+                self.rewardHistory.record(confirmed, for: account.accountKey, event: calendar.event)
                 self.pendingRewardRefresh = (account.id, generation)
                 return confirmed
             }, update: update)

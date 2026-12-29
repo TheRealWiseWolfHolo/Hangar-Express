@@ -120,6 +120,7 @@ struct FleetView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 22)
                 }
+                .inventoryPullToRefresh(snapshot.sections.hangar.refreshedAt, appModel: appModel, scope: .hangar)
                 .onAppear {
                     updateFleetViewportWidth(proxy.size.width)
                 }
@@ -2619,8 +2620,7 @@ struct FleetShipDetailView: View {
 
                         if detail.isUnavailable {
                             FleetShipUnavailableCard(
-                                message: detail.unavailableReason.map { AppLocalizer.userFacingMessage($0, fallback: "Ship info unavailable for this variant.") }
-                                    ?? AppLocalizer.string("Ship info unavailable for this variant.")
+                                message: AppLocalizer.string("Ship info unavailable for this variant.")
                             )
                         }
 
@@ -2920,7 +2920,7 @@ private struct FleetShipLoadoutCard: View {
     var body: some View {
         FleetShipDetailPanel(
             title: "LOADOUT",
-            subtitle: "Powered by SPViewer."
+            subtitle: detail.usesRSIShipMatrix ? "RSI Ship Matrix" : nil
         ) {
             VStack(alignment: .leading, spacing: 16) {
                 if !detail.weaponsUtilitySections.isEmpty {
@@ -3102,47 +3102,17 @@ private struct FleetShipSpecCountPill: View {
 private struct FleetShipSourceLinks: View {
     let detail: RSIShipDetailCatalog.ShipDetail
 
-    private static let spviewerFallbackURL = URL(string: "https://www.spviewer.eu/")!
-
-    private var wikiURL: URL? {
-        detail.pageURL
-    }
-
-    private var spviewerURL: URL? {
-        guard detail.hasSpecificationData else {
-            return nil
-        }
-
-        return detail.spviewerPageURL ?? Self.spviewerFallbackURL
-    }
-
     var body: some View {
-        if wikiURL != nil || spviewerURL != nil {
-            HStack(spacing: 12) {
-                if let wikiURL {
-                    sourceLink(title: "Wiki", systemImage: "book", destination: wikiURL)
-                }
-
-                if let spviewerURL {
-                    sourceLink(title: "SPViewer", systemImage: "scope", destination: spviewerURL)
-                }
+        if let wikiURL = detail.pageURL {
+            Link(destination: wikiURL) {
+                Label("Wiki", systemImage: "book")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.cyan.opacity(0.22))
         }
-    }
-
-    private func sourceLink(
-        title: LocalizedStringKey,
-        systemImage: String,
-        destination: URL
-    ) -> some View {
-        Link(destination: destination) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(Color.cyan.opacity(0.22))
     }
 }
 

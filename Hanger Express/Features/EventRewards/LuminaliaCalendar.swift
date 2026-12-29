@@ -1,9 +1,10 @@
 import WebKit
 
 enum RewardError: LocalizedError {
-    case calendar, session, uncertain, consent, unavailable
+    case calendar, session, uncertain, consent, unavailable, inactive
     nonisolated var errorDescription: String? {
         switch self {
+        case .inactive: AppLocalizer.string("This event is not active.")
         case .unavailable: AppLocalizer.string("RSI has not confirmed gift availability. Reload the calendar or check your sign-in on the official page.")
         case .consent: AppLocalizer.string("Reopen Event Rewards and accept the notice before claiming.")
         case .calendar: AppLocalizer.string("Could not verify the RSI calendar. Reload it or check the official page.")
@@ -19,13 +20,13 @@ nonisolated enum RewardState: String, Codable {
 
 nonisolated struct RewardCalendar: Equatable {
     let states: [RewardState]
-    init(_ states: [RewardState]) throws {
-        guard states.count == 13 else { throw RewardError.calendar }
+    init(_ states: [RewardState], event: RewardEvent = .luminalia) throws {
+        guard states.count == event.giftCount else { throw RewardError.calendar }
         self.states = states
     }
     subscript(day: Int) -> RewardState { states[day - 1] }
-    var available: [Int] { (1...13).filter { self[$0] == .enabled } }
-    // The widget can render all 13 disabled covers before resolving the account.
+    var available: [Int] { (1...states.count).filter { self[$0] == .enabled } }
+    // The widget can render all disabled covers before resolving the account.
     // A new account may legitimately have zero redeemed cards.
     var hasResolvedGifts: Bool { states.contains(.enabled) || states.contains(.redeemed) }
     var count: Int { states.filter { $0 == .redeemed }.count }
@@ -35,14 +36,15 @@ nonisolated struct RewardCalendar: Equatable {
 /// calendar states and public details for redeemed cards. It never receives credentials or page-supplied scripts.
 @MainActor
 final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
-    static let url = URL(string: "https://robertsspaceindustries.com/en/comm-link/transmission/21461-Luminalia-2956")!
+    let event: RewardEvent
     let webView: WKWebView
     private var failed = false
-    private var loaded = false
+    private var committed = false
     private let world = WKContentWorld.world(name: "LuminaliaCalendar")
     private let document = UUID().uuidString
 
-    override init() {
+    init(event: RewardEvent = .luminalia) {
+        self.event = event
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = .all
@@ -53,20 +55,20 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
         webView.accessibilityElementsHidden = true
     }
 
-    static func allows(_ url: URL?) -> Bool {
-        url == Self.url && RSISecurityPolicy.isTrustedOrigin(url)
+    func allows(_ url: URL?) -> Bool {
+        url == event.url && RSISecurityPolicy.isTrustedOrigin(url)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let frame = action.targetFrame else { decisionHandler(.cancel); return }
-        if frame.isMainFrame && (loaded || !Self.allows(action.request.url)) {
+        if frame.isMainFrame && (committed || !allows(action.request.url)) {
             failed = true
             decisionHandler(.cancel)
         } else { decisionHandler(.allow) }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { committed = true }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed = true }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed = true }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed = true }
@@ -77,13 +79,14 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
     }
 
     func load(_ session: UserSession) async throws -> RewardCalendar {
+        guard event.isActive(at: .now) else { throw RewardError.inactive }
         guard !session.isReadOnly, session.authMode != .developerPreview else { throw RewardError.session }
         #if HANGAR_BENCHMARKS
         if ProcessInfo.processInfo.environment["HANGAR_REWARDS_FIXTURE"] == "1" {
             guard session.cookies.isEmpty, session.notes == "Offline rewards fixture" else { throw RewardError.session }
             webView.loadHTMLString("""
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
-            <div id="widget-026c1c71-92d6-467b-a0cc-b666eebb5d72"></div>
+            <rsi-store-component name="RewardsWidget"></rsi-store-component>
             <script>
             for(let n=1;n<=13;n++){
                 const card=document.createElement('main');
@@ -92,7 +95,7 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
                 const group=document.createElement('div');
                 group.className='flippable-zoom';
                 group.append(card);
-                document.querySelector('div').append(group);
+                document.querySelector('rsi-store-component').append(group);
                 function reveal(){
                     card.className=base+'redeemed';
                     const face=document.createElement('main');
@@ -113,7 +116,7 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
                 card.onclick=reveal;
             }
             </script>
-            """, baseURL: Self.url)
+            """, baseURL: event.url)
             return try await waitForCalendar()
         }
         #endif
@@ -121,10 +124,28 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
         try Task.checkCancellation()
         guard !failed, prepared.cookies.contains(where: {
             $0.name.lowercased() == "rsi-token" && !$0.value.isEmpty &&
-            RSISecurityPolicy.cookie(SessionCookie($0), appliesTo: Self.url)
+            RSISecurityPolicy.cookie(SessionCookie($0), appliesTo: event.url)
         }) else { throw RewardError.session }
-        webView.load(URLRequest(url: Self.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        await prepareResources()
+        try Task.checkCancellation()
+        guard !failed else { throw RewardError.calendar }
+        webView.load(URLRequest(url: event.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         return try await waitForCalendar()
+    }
+
+    // The hidden page needs the widget scripts and styles. SwiftUI fetches
+    // visible gift artwork separately using the URLs in the redeemed faces.
+    private static let resourceRules = Task { @MainActor in
+        try? await WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "EventRewardsResources-v1",
+            encodedContentRuleList: #"[{"trigger":{"url-filter":".*","resource-type":["image","media","font"]},"action":{"type":"block"}}]"#
+        )
+    }
+
+    func prepareResources() async {
+        if let rules = await Self.resourceRules.value {
+            webView.configuration.userContentController.add(rules)
+        }
     }
 
     func waitForCalendar(timeout: Duration = .seconds(45)) async throws -> RewardCalendar {
@@ -133,7 +154,7 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
         var sawDisabledCovers = false
         while !failed && ContinuousClock.now < deadline {
             try Task.checkCancellation()
-            if loaded, let calendar = try await inspect(bind: true), !calendar.states.contains(.loading) {
+            if committed, let calendar = try await inspect(bind: true), !calendar.states.contains(.loading) {
                 if calendar.hasResolvedGifts {
                     if calendar == previous { return calendar }
                     previous = calendar
@@ -156,7 +177,8 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
     }
 
     func redeem(_ day: Int) async throws -> RewardCalendar {
-        guard (1...13).contains(day) else { throw RewardError.calendar }
+        guard event.isActive(at: .now) else { throw RewardError.inactive }
+        guard event.days.contains(day) else { throw RewardError.calendar }
         do {
             // One click only. A timeout or navigation must never resubmit it.
             guard let initial = try await inspect(click: day) else { throw RewardError.uncertain }
@@ -174,31 +196,38 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
     }
 
     func gift(for day: Int) async -> LuminaliaGift? {
-        guard (1...13).contains(day), loaded, !failed, Self.allows(webView.url), !Task.isCancelled,
+        guard event.days.contains(day), committed, !failed, allows(webView.url), !Task.isCancelled,
               let raw = try? await webView.callAsyncJavaScript(LuminaliaGift.script, arguments: [
-                "url": Self.url.absoluteString, "nonce": document, "day": day
+                "url": event.url.absoluteString, "nonce": document, "day": day,
+                "count": event.giftCount, "eventTitle": event.title
               ], in: nil, contentWorld: world) as? [String: String],
-              !Task.isCancelled, !failed, Self.allows(webView.url) else { return nil }
+              !Task.isCancelled, !failed, allows(webView.url) else { return nil }
         return LuminaliaGift(name: raw["name"], image: raw["image"])
     }
 
     private func inspect(bind: Bool = false, click: Int = 0) async throws -> RewardCalendar? {
         try Task.checkCancellation()
-        guard loaded, !failed, Self.allows(webView.url) else { throw RewardError.calendar }
+        guard committed, !failed, allows(webView.url) else { throw RewardError.calendar }
         let value = try await webView.callAsyncJavaScript(Self.script, arguments: [
-            "url": Self.url.absoluteString, "nonce": document, "bind": bind, "day": click
+            "count": event.giftCount,
+            "opens": event.firstGiftAt.timeIntervalSince1970 * 1000,
+            "closes": event.endsAt.timeIntervalSince1970 * 1000,
+            "url": event.url.absoluteString, "nonce": document, "bind": bind, "day": click
         ], in: nil, contentWorld: world)
-        guard !failed, Self.allows(webView.url) else { throw RewardError.calendar }
+        guard !failed, allows(webView.url) else { throw RewardError.calendar }
         guard let raw = value as? [String] else { return nil }
-        return try RewardCalendar(raw.compactMap(RewardState.init(rawValue:)))
+        return try RewardCalendar(raw.compactMap(RewardState.init(rawValue:)), event: event)
     }
 
     private static let script = """
-    if (location.href !== url || window !== top || document.querySelector('input[type=password]')) return null;
-    const root = document.getElementById('widget-026c1c71-92d6-467b-a0cc-b666eebb5d72');
-    if (!root) return null;
+    if (document.readyState === 'loading' || location.href !== url || window !== top ||
+        document.querySelector('input[type=password]')) return null;
+    // RSI regenerates widget IDs when publishing a page. Never guess between widgets.
+    const widgets = document.querySelectorAll('rsi-store-component[name="RewardsWidget"]');
+    if (widgets.length !== 1) return null;
+    const root = widgets[0];
     const cards = Array.from(root.querySelectorAll('main.reward-card.reward-card--cover'));
-    if (cards.length !== 13) return null;
+    if (cards.length !== count) return null;
     const states = cards.map(card => {
         const matches = ['enabled','loading','redeemed','disabled'].filter(s => card.classList.contains('reward-card--'+s));
         return matches.length === 1 ? matches[0] : '';
@@ -212,6 +241,8 @@ final class LuminaliaCalendar: NSObject, WKNavigationDelegate {
         if (states[day-1] !== 'enabled' || states.includes('loading') ||
             document.visibilityState !== 'visible' || !card.getClientRects().length ||
             card.closest('[inert], [aria-disabled=true], a, button, form')) return null;
+        const now = Date.now();
+        if (now < opens || now >= closes) return null;
         card.click();
     }
     return states;

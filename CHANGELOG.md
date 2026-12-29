@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.1.4
+
+### English
+
+- Sort your Hangar by date or price.
+- Pull down to see the last refresh time. Pull farther and release to refresh.
+- Pull down on Account for a full refresh.
+- The CCU calculator remembers your last five ship selections.
+- Searching for 600i now shows each variant once.
+- Event calendars load faster. Open past events to see the gifts you claimed.
+- Keep browsing while your inventory refreshes after an app update.
+
+### 简体中文
+
+- 机库可按日期或价格排序。
+- 轻轻下拉查看上次刷新时间，继续下拉后松开即可刷新。
+- 在账户页面下拉即可执行完整刷新。
+- CCU 计算器会记住最近选择的五艘舰船。
+- 搜索 600i 时，旅行版和探索版不再重复显示。
+- 活动日历加载更快。打开往期活动即可查看已领取的礼物。
+- 更新应用后，库存会自动刷新，期间可继续浏览。
+
 ## v1.1.3 — In development
 
 ### English
