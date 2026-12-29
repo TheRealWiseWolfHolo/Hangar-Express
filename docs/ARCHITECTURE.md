@@ -62,7 +62,7 @@ are sanitized snapshots of local events. Selected images are re-encoded before
 sharing. There is no feedback backend or in-app support inbox.
 
 All six service/support settings come from private build configuration. Tracked
-settings stay blank; Release builds validate them. See the [README](../README.md).
+settings stay blank. Release builds validate them. See [Build and configuration](BUILDING.md).
 
 ## Validation
 

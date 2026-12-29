@@ -42,7 +42,7 @@ aspect ratio. Invalid versions, sizes, URLs, or milestones cannot replace valid 
 Supply `REMOTE_REFERRAL_REWARDS_BASE_URL` privately. The client appends
 `referral-rewards.json`; no real host or cloud credential belongs in tracked files.
 Unconfigured Debug builds show an unavailable/retry state. Release builds require
-the setting. See the [README](../README.md) for all private build settings.
+the setting. See [Build and configuration](BUILDING.md) for all private build settings.
 
 ## Checks
 

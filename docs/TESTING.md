@@ -132,8 +132,8 @@ for suite in unit RSISecurityWebViewTests WBCCUCheckoutScriptTests EventRewardsT
 done
 ```
 
-Normal Release builds require the six private settings listed in the
-[README](../README.md). Public settings stay blank. Missing or malformed support
+Normal Release builds require the six private settings listed in
+[Build and configuration](BUILDING.md). Public settings stay blank. Missing or malformed support
 addresses fail Release validation; Debug feedback stays disabled until configured.
 Never upload private build settings, real support addresses, or local test artifacts.
 

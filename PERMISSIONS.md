@@ -1,20 +1,40 @@
-# Permissions Notice
+# Hangar Express Non-Commercial License
 
-Copyright (c) 2026 TheRealWiseWolfHolo. All rights reserved.
+Copyright (c) 2026 TheRealWiseWolfHolo. All rights not expressly granted are reserved.
 
-This repository is intentionally published without an open-source license.
+## What you may do
 
-Unless a separate written agreement says otherwise, no permission is granted to reproduce, redistribute, publish, sublicense, sell, rent, lease, lend, or otherwise make this software available to any third party, whether in source or binary form.
+For non-commercial purposes, you may use, copy, modify, build, publish, and
+redistribute the original Hangar Express code and other materials in this
+repository that the copyright holder has the right to license.
 
-As a limited exception, individuals may use, run, and privately modify this software for personal, non-commercial purposes only.
+You may share unmodified or modified versions free of charge, including source
+code, forks, patches, and compiled builds made from this source. Each recipient
+receives the same permissions from the copyright holder under this license.
 
-This limited permission does not allow:
+## When you share a copy
 
-- redistribution of the original software;
-- redistribution of modified versions, forks, patches, packaged builds, or derivative works;
-- commercial use or use in support of a commercial service, product, business, or revenue-generating activity; or
-- removal or alteration of copyright, disclaimer, attribution, trademark, or other proprietary notices.
+- Include this license and retain all copyright, attribution, disclaimer,
+  trademark, and other proprietary notices. For compiled builds, you may include
+  them in the app or in accompanying documentation.
+- Clearly label modified versions as modified. Do not present a fork or
+  unofficial build as an official Hangar Express release.
 
-All rights not expressly granted above are reserved.
+## Commercial use
 
-This notice applies only to original code and original repository materials contributed to Hangar Express by its copyright holder or with permission. Star Citizen, Squadron 42, Roberts Space Industries, and related names, marks, ships, artwork, media, and other game content remain subject to their own ownership and terms.
+Commercial use or distribution requires separate written permission from the
+copyright holder. This includes selling copies, charging for access, or using
+the software to support a commercial product, service, business, or other
+revenue-generating activity, even if the software itself is free.
+
+## Third-party materials and App Store copies
+
+This license grants no rights to third-party content, including Star Citizen,
+Squadron 42, and Roberts Space Industries names, logos, ship designs, artwork,
+and media. Check the [asset credits](ASSET_SOURCES.md) and the applicable
+[RSI fan-project rules](https://support.robertsspaceindustries.com/hc/en-us/articles/360006895793-Star-Citizen-Fankit-and-Fandom-FAQ).
+Only include third-party materials you have permission to redistribute.
+
+Copies downloaded from the App Store remain subject to the
+[applicable App Store license](TERMS_OF_USE.md#apple-standard-eula).
+This repository license does not grant permission to redistribute those copies.
